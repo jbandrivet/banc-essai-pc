@@ -1,0 +1,71 @@
+# Banc d'essai PC
+
+Mesure la puissance d'un ordinateur sous Linux et dit à quoi il est bon :
+jeux vidéo, station de travail, serveur, multimédia, bureautique.
+Look Ubuntu « Human » de 2008.
+
+## Installer
+
+Télécharger le paquet `.deb` de la [dernière version](https://github.com/jbandrivet/banc-essai-pc/releases/latest), puis :
+
+    sudo apt install ./banc-essai-pc_*_amd64.deb
+
+Ou prendre l'exécutable `banc-essai-pc` de la même page : il marche seul, sans installation.
+
+## Lancer
+
+Double-cliquer sur `banc-essai-pc` (ou `./banc-essai-pc` dans un terminal), puis **Tout tester**.
+Le programme marche seul : rien à installer. Il a besoin d'OpenGL 3.3 (toute carte graphique depuis 2010 environ).
+
+Sans fenêtre (serveur, SSH) :
+
+    ./banc-essai-pc --mesure [dossier]   processeur, mémoire, disque
+    ./banc-essai-pc --gpu                carte graphique (EGL, sans écran)
+    ./banc-essai-pc --rapport [f.pdf] [--dossier D] [--chauffe s]   tous les essais + rapport PDF
+
+Le bouton **Rapport PDF** enregistre le rapport (verdict, machine, essais, courbes de chauffe) à côté du programme,
+ou dans le dossier personnel quand il est installé par le paquet, puis l'ouvre.
+
+## Les essais
+
+| Essai | Ce qui est mesuré | Durée |
+|---|---|---|
+| Processeur | 5 travaux (nombres premiers, compression, tri, matrices, fractale) sur un cœur puis sur tous | 15 s |
+| Mémoire vive | lecture, écriture, copie (Go/s) et temps d'accès au hasard (ns) | 12 s |
+| Disque | écriture puis lecture d'un fichier de 1 Go sans le cache de Linux, puis lectures de 4 Ko au hasard | 20 s |
+| Carte graphique 2D | 30 000 images transparentes par écran, puis 2 000 petits dessins séparés | 9 s |
+| Carte graphique 3D | scène de jeu en 1920 × 1080 : 300 objets texturés, rendu en 3 passes (géométrie, 6 lampes, halo) | 8 s |
+| Chauffe | tous les cœurs à fond (et la carte graphique si coché) pendant 1 à 10 min ; courbes de puissance, fréquence, températures | 2 min |
+
+Le fichier d'essai du disque (`.banc-essai-pc.tmp`) est effacé à la fin, et au prochain lancement s'il restait.
+
+## Les points
+
+1000 points = un PC de jeu milieu de gamme récent (processeur 6 cœurs de 2023 type Ryzen 5 7600, carte RTX 4060, SSD NVMe Gen 4, DDR5).
+
+Les références ont été calées le 2026-12-04 sur deux machines réelles :
+
+| Machine | Processeur 1 cœur / tous | Mémoire | Disque | 2D | 3D |
+|---|---|---|---|---|---|
+| PC de bureau : i7-12700KF, RTX 5070 Ti, DDR4, NVMe | 991 / 1116 | 818 | 832 | 1706 | 2310 |
+| Portable : i7-11370H, Iris Xe, LPDDR4x, NVMe | 754–804 / 317–324 | 505 | 920 | 232–244 | 176–186 |
+
+La scène 3D écarte un peu plus les cartes que les jeux réels (×19 entre ces deux cartes contre ×13 en jeu) :
+l'échelle 3D est donc légèrement aplatie (`points = 1000 × (images/s ÷ 740)^0,87`) pour coller aux écarts vus en jeu.
+
+## Le verdict
+
+Pour chaque usage, une note sur 10 : 7 quand l'ordinateur a juste ce qu'il faut, 10 quand il a trois fois plus.
+Quelques limites fermes : pas d'accélération 3D (pilote absent) → jeux impossibles ; moins de 8 Go → jeux récents impossibles ;
+disque dur classique → bureautique et serveur plafonnés. Une perte de puissance à la chauffe enlève des points
+(surtout pour la station de travail). Les raisons sont écrites sous chaque note.
+
+## Construire
+
+    cargo build --release                   # pour ce PC
+    sh packaging/construire.sh              # binaire portable (compilé dans Ubuntu 22.04 par docker)
+    sh packaging/make-deb.sh                # paquet banc-essai-pc_<version>_amd64.deb (+ binaire portable)
+
+Le binaire portable ne demande qu'une glibc 2.35 ou plus récente (Ubuntu 22.04, Debian 12, Mint 21…).
+
+Licence GPL 3 ou ultérieure — © 2026 Jean-Baptiste Andrivet.

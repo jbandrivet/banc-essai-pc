@@ -1,0 +1,18 @@
+[package]
+name = "banc-essai-pc"
+version = "1.1.1"
+edition = "2021"
+description = "Banc d'essai PC : processeur, carte graphique 2D/3D, mémoire, disque, chauffe, et verdict par usage (look Ubuntu Human 2008)"
+license = "GPL-3.0-or-later"
+authors = ["Jean-Baptiste Andrivet"]
+
+[dependencies]
+eframe = { version = "0.37", default-features = false, features = ["glow", "x11", "wayland", "default_fonts"] }
+libc = "0.2"
+glutin = { version = "0.32", default-features = false, features = ["egl"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+codegen-units = 1

@@ -1,0 +1,6 @@
+/target
+*.deb
+/banc-essai-pc
+rapport-*.pdf
+*.desktop
+!packaging/*.desktop

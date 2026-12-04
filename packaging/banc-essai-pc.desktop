@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Banc d'essai PC
+Comment=Mesure la puissance de l'ordinateur et dit à quoi il est bon
+Exec=banc-essai-pc
+Icon=banc-essai-pc
+Terminal=false
+Categories=System;
+Keywords=benchmark;performance;processeur;carte graphique;disque;mémoire;
+StartupWMClass=banc-essai-pc
