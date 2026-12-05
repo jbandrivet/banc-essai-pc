@@ -2,7 +2,7 @@
 name = "banc-essai-pc"
 version = "1.5.0"
 edition = "2021"
-description = "Banc d'essai PC : processeur, carte graphique 2D/3D, mémoire, disque, chauffe, et verdict par usage (look Ubuntu Human 2008)"
+description = "Banc d'essai PC : processeur, carte graphique 2D/3D, mémoire, disque, connexion, chauffe, et verdict par usage (look Ubuntu Human 2008)"
 license = "GPL-3.0-or-later"
 authors = ["Jean-Baptiste Andrivet"]
 

@@ -417,6 +417,7 @@ pub enum Icone {
     Serveur,
     Multimedia,
     Bureautique,
+    Reseau,
     Enregistrer,
     Lancer,
     Arreter,
@@ -649,6 +650,25 @@ pub fn dessiner_icone(p: &Painter, ic: Icone, r: Rect, actif: bool) {
             p.rect_filled(rr(5.6, 11.0, 7.4, 16.0), 0, clair);
             p.circle_filled(q(16.0, 12.5), 1.3 * u, gris(Color32::from_rgb(0xEF, 0x29, 0x29)));
             p.circle_filled(q(19.0, 14.5), 1.3 * u, gris(Color32::from_rgb(0x73, 0xD2, 0x16)));
+        }
+        Icone::Reseau => {
+            // globe bleu avec méridiens et parallèles
+            let bleu = gris(Color32::from_rgb(0x34, 0x65, 0xA4));
+            let trait_ = Stroke::new(fin * 1.1, gris(Color32::from_rgb(0xE8, 0xF0, 0xFA)));
+            p.circle_filled(q(12.0, 12.0), 9.5 * u, gris(Color32::from_rgb(0x20, 0x4A, 0x87)));
+            p.circle_filled(q(11.6, 11.6), 8.9 * u, bleu);
+            p.circle_filled(q(9.0, 8.6), 3.6 * u, gris(Color32::from_rgb(0x72, 0x9F, 0xCF)));
+            let ellipse = |rx: f32, ry: f32| -> Vec<egui::Pos2> {
+                (0..=32).map(|k| {
+                    let a = k as f32 / 32.0 * std::f32::consts::TAU;
+                    q(12.0 + rx * a.cos(), 12.0 + ry * a.sin())
+                }).collect()
+            };
+            p.add(Shape::line(ellipse(4.0, 9.0), trait_));
+            p.line_segment([q(12.0, 2.8), q(12.0, 21.2)], trait_);
+            p.line_segment([q(3.0, 12.0), q(21.0, 12.0)], trait_);
+            p.line_segment([q(4.6, 7.5), q(19.4, 7.5)], trait_);
+            p.line_segment([q(4.6, 16.5), q(19.4, 16.5)], trait_);
         }
         Icone::Serveur => {
             for k in 0..3 {

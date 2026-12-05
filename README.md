@@ -25,6 +25,7 @@ Sans fenêtre (serveur, SSH) :
 
     ./banc-essai-pc --mesure [dossier]   processeur, mémoire, disque
     ./banc-essai-pc --gpu                carte graphique (EGL, sans écran)
+    ./banc-essai-pc --connexion          connexion Internet
     ./banc-essai-pc --rapport [f.pdf] [--dossier D] [--chauffe s]   tous les essais + rapport PDF
 
 Le bouton **Rapport PDF** enregistre le rapport (verdict, machine, essais, courbes de chauffe) à côté du programme,
@@ -41,11 +42,17 @@ ou dans le dossier personnel quand il est installé par le paquet, puis l'ouvre.
 | Carte graphique 3D | scène de jeu en 1920 × 1080 : 300 objets texturés, rendu en 3 passes (géométrie, 6 lampes, halo) | 8 s |
 | Carte graphique 3D extrême | scène très lourde en 3840 × 2160 pour les grosses cartes : 1 600 objets (79 millions de triangles par image avec l'ombre), ombres douces du soleil, 48 lampes, ombre des recoins, brume éclairée, halo | 10 s |
 | Résolutions | la scène extrême en 720p, 1080p, 1440p, 4K et 8K : images par seconde à chacune, et jusqu'où la carte reste fluide (60 images/s) et jouable (30) ; « impossible » si la carte ne sait pas dessiner une image aussi grande | 20 s |
+| Connexion Internet | câble ou Wi-Fi (bande, signal, vitesse de la liaison), temps de réponse de la box et d'Internet, débit en réception (4 téléchargements en même temps pendant 8 s) et en envoi, temps de réponse quand la ligne est pleine ; dit à quoi la connexion suffit (films 4K, appels vidéo, jeux en ligne…) et ce qui la freine (câble limité à 100 Mbit/s, Wi-Fi faible…) | 30 s |
 | Chauffe | tous les cœurs à fond (et la carte graphique si coché) pendant 1 à 10 min ; courbes de puissance, fréquence, températures | 2 min |
 
 Les essais de la carte graphique passent en plein écran et affichent les images par seconde (FPS) en direct ; Échap arrête l'essai.
 
 Le fichier d'essai du disque (`.banc-essai-pc.tmp`) est effacé à la fin, et au prochain lancement s'il restait.
+
+L'essai de la connexion échange des données sans signification avec le serveur de mesure public de Cloudflare
+(speed.cloudflare.com). Quand Cloudflare refuse (trop de mesures d'affilée), la réception est mesurée avec le
+fichier d'essai d'OVH (proof.ovh.net). Il a besoin de `curl` et `ping`. La connexion ne change pas les notes
+du verdict (elle dépend de la box, pas de l'ordinateur), mais elle y ajoute ses remarques.
 
 ## Les points
 

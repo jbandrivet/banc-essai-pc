@@ -4,7 +4,7 @@ use crate::chauffe::{self, Echantillon};
 use crate::gpu::{self, Chrono, Gpu, InfoGl, Res2d, Res3d};
 use crate::gpu_extreme::{self, Extreme, ResResol, RESOLUTIONS};
 use crate::rapport::{Donnees, Essai};
-use crate::{cpu, disque, infos, memoire};
+use crate::{cpu, disque, infos, memoire, reseau};
 use eframe::glow;
 use glutin::api::egl::{context::PossiblyCurrentContext, device::Device, display::Display};
 use glutin::config::{ConfigSurfaceTypes, ConfigTemplateBuilder};
@@ -181,6 +181,12 @@ pub fn rapport_complet(sortie: Option<String>, dossier: Option<String>, chauffe_
             d.erreurs.push((Essai::Resol, err.clone()));
         }
         _ => {}
+    }
+
+    titre("Connexion Internet");
+    match reseau::essai(&dire, &stop) {
+        Ok(r) => d.res.reseau = r,
+        Err(e) => d.erreurs.push((Essai::Reseau, e)),
     }
 
     if chauffe_s > 0 {

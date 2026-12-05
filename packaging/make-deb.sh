@@ -42,13 +42,13 @@ Priority: optional
 Architecture: amd64
 Installed-Size: $(du -sk "$ROOT/usr" | cut -f1)
 Depends: libc6 (>= $GLIBC), libgcc-s1, libgl1, libegl1, libxkbcommon0, libwayland-client0, libwayland-cursor0, libwayland-egl1, libx11-6, libxcursor1, libxi6, libxrandr2, libxkbcommon-x11-0, ca-certificates, curl, apt, pkexec | policykit-1, polkitd | policykit-1
-Recommends: fonts-dejavu-core, pciutils
+Recommends: fonts-dejavu-core, pciutils, iputils-ping, network-manager
 Maintainer: Jean-Baptiste Andrivet <jeanbaptisteandrivet@gmail.com>
 Description: Banc d'essai PC : puissance de l'ordinateur et usages conseillés
  Mesure le processeur (un cœur et tous les cœurs), la mémoire vive, le disque,
  la carte graphique en 2D et en 3D (dont une scène 4K très lourde pour les
  grosses cartes), en plein écran avec les images par seconde, et la tenue dans la durée quand
- l'ordinateur chauffe. Donne ensuite une note sur 10 pour cinq usages : jeux
+ l'ordinateur chauffe, ainsi que la connexion Internet. Donne ensuite une note sur 10 pour cinq usages : jeux
  vidéo, station de travail, serveur, multimédia et bureautique, avec les
  raisons. 1000 points = un PC de jeu milieu de gamme récent.
  .

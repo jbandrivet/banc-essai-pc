@@ -7,6 +7,7 @@ use crate::gpu::{self, Chrono, Gpu, Res2d, Res3d};
 use crate::gpu_extreme::{self, Extreme, ResResol, RESOLUTIONS};
 use crate::infos;
 use crate::memoire::{self, ResRam};
+use crate::reseau::{self, ResReseau};
 use crate::theme::{self, bouton, Icone, BLANC, BORD, FOND, GRIS, LIGNE_PAIRE, TEXTE};
 use crate::verdict::{self, Avis};
 use eframe::egui::{
@@ -31,6 +32,7 @@ impl Essai {
             Essai::Disque => Icone::Disque,
             Essai::G2d | Essai::Resol => Icone::Ecran,
             Essai::G3d | Essai::G3x => Icone::Cube,
+            Essai::Reseau => Icone::Reseau,
             Essai::Chauffe => Icone::Thermo,
         }
     }
@@ -44,6 +46,7 @@ impl Essai {
             Essai::G3d => 8,
             Essai::G3x => 10,
             Essai::Resol => 20,
+            Essai::Reseau => 30,
             Essai::Chauffe => chauffe,
         }
     }
@@ -54,6 +57,7 @@ enum Msg {
     Cpu(ResCpu),
     Ram(ResRam),
     Disque(ResDisque),
+    Reseau(ResReseau),
     Echantillon(Echantillon),
     Fin(Option<String>),
     /// une version plus récente est publiée sur GitHub
@@ -179,6 +183,7 @@ impl Appli {
                     "3d" => Essai::G3d,
                     "3dx" => Essai::G3x,
                     "resol" => Essai::Resol,
+                    "connexion" => Essai::Reseau,
                     "chauffe" => Essai::Chauffe,
                     _ => continue,
                 };
@@ -266,6 +271,19 @@ impl Appli {
                     let _ = tx.send(Msg::Fin(fin));
                 });
             }
+            Essai::Reseau => {
+                std::thread::spawn(move || {
+                    let fin = match reseau::essai(&progres, &stop) {
+                        Ok(Some(r)) => {
+                            let _ = tx.send(Msg::Reseau(r));
+                            None
+                        }
+                        Ok(None) => None,
+                        Err(e) => Some(e),
+                    };
+                    let _ = tx.send(Msg::Fin(fin));
+                });
+            }
             Essai::Chauffe => {
                 self.d.echantillons.clear();
                 self.d.res.chauffe = None;
@@ -302,6 +320,7 @@ impl Appli {
                 Msg::Cpu(r) => self.d.res.cpu = Some(r),
                 Msg::Ram(r) => self.d.res.ram = Some(r),
                 Msg::Disque(r) => self.d.res.disque = Some(r),
+                Msg::Reseau(r) => self.d.res.reseau = Some(r),
                 Msg::Echantillon(mut e) => {
                     if self.chauffe_gpu && self.charge_gpu.1 > 0.0 {
                         e.gpu = Some(self.charge_gpu.0 as f64 / self.charge_gpu.1);
@@ -713,7 +732,12 @@ impl Appli {
             );
         });
         ui.add_space(6.0);
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        let mut defil = egui::ScrollArea::vertical().auto_shrink([false, false]);
+        // essais : BANC_BAS montre le bas de la liste (pour les captures)
+        if std::env::var_os("BANC_BAS").is_some() {
+            defil = defil.vertical_scroll_offset(std::env::var("BANC_BAS").ok().and_then(|v| v.parse().ok()).unwrap_or(500.0));
+        }
+        defil.show(ui, |ui| {
             theme::cadre_blanc().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 for (i, e) in ESSAIS.iter().enumerate() {
@@ -773,6 +797,16 @@ impl Appli {
                     } else if e == Essai::Chauffe {
                         if let Some(c) = &self.d.res.chauffe {
                             pastille_chauffe(ui, c.stabilite());
+                        }
+                    } else if e == Essai::Reseau {
+                        if let Some(r) = &self.d.res.reseau {
+                            let ic = match r.niveau() {
+                                "Connexion faible" => Icone::Erreur,
+                                "Connexion moyenne" => Icone::Attention,
+                                _ if !r.alertes().is_empty() => Icone::Attention,
+                                _ => Icone::AJour,
+                            };
+                            theme::icone(ui, ic, 22.0);
                         }
                     }
                 });
@@ -1000,7 +1034,8 @@ impl Appli {
                     RichText::new(
                         "Les points comparent à un PC de jeu milieu de gamme récent (1000 points). \
                          Les essais de la carte graphique utilisent OpenGL dans une image cachée de 1920 × 1080. \
-                         L'essai du disque écrit un fichier temporaire, effacé à la fin.",
+                         L'essai du disque écrit un fichier temporaire, effacé à la fin. \
+                         L'essai de la connexion échange des données sans signification avec les serveurs de mesure de Cloudflare (ou d'OVH en secours).",
                     )
                     .color(GRIS),
                 );

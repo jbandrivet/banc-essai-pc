@@ -1,9 +1,10 @@
-//! Banc d'essai PC : processeur, mémoire, disque, carte graphique 2D/3D, chauffe,
+//! Banc d'essai PC : processeur, mémoire, disque, carte graphique 2D/3D, connexion, chauffe,
 //! et verdict par usage (jeu, station de travail, serveur, multimédia, bureautique).
 //!
 //!   banc-essai-pc              fenêtre
 //!   banc-essai-pc --mesure     essais processeur, mémoire et disque sans fenêtre (valeurs brutes)
 //!   banc-essai-pc --gpu        essais de la carte graphique sans fenêtre
+//!   banc-essai-pc --connexion  essai de la connexion Internet
 //!   banc-essai-pc --rapport    tous les essais sans fenêtre, rapport PDF
 
 mod app;
@@ -17,6 +18,7 @@ mod maj;
 mod memoire;
 mod pdf;
 mod rapport;
+mod reseau;
 mod sans_fenetre;
 mod theme;
 mod verdict;
@@ -90,9 +92,28 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        Some("--connexion") => {
+            let stop = AtomicBool::new(false);
+            let dire = |f: f32, t: String| eprint!("\r\x1b[K  {:>3.0} %  {t}", f * 100.0);
+            let r = reseau::essai(&dire, &stop);
+            eprintln!();
+            match r {
+                Ok(Some(r)) => {
+                    let d = rapport::Donnees { res: verdict::Resultats { reseau: Some(r), ..Default::default() }, ..Default::default() };
+                    for (l, _) in d.lignes_resultat(rapport::Essai::Reseau) {
+                        println!("{l}");
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            }
+        }
         Some("--version") => println!("{} {}", app::NOM, app::VERSION),
         Some("-h") | Some("--help") | Some("--aide") => println!(
-            "{} {}\n\n  banc-essai-pc                 fenêtre\n  banc-essai-pc --mesure [dossier]  essais processeur, mémoire, disque sans fenêtre\n  banc-essai-pc --gpu           essais de la carte graphique sans fenêtre (EGL)\n  banc-essai-pc --rapport [f.pdf] [--dossier D] [--chauffe s]  tous les essais sans fenêtre + rapport PDF",
+            "{} {}\n\n  banc-essai-pc                 fenêtre\n  banc-essai-pc --mesure [dossier]  essais processeur, mémoire, disque sans fenêtre\n  banc-essai-pc --gpu           essais de la carte graphique sans fenêtre (EGL)\n  banc-essai-pc --connexion     essai de la connexion Internet\n  banc-essai-pc --rapport [f.pdf] [--dossier D] [--chauffe s]  tous les essais sans fenêtre + rapport PDF",
             app::NOM,
             app::VERSION
         ),

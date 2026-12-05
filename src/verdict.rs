@@ -36,6 +36,8 @@ pub struct Resultats {
     /// scène 3D extrême (4K), facultative : quand elle est faite, elle compte pour moitié dans la note de jeu
     pub g3x: Option<Res3d>,
     pub resol: Option<crate::gpu_extreme::ResResol>,
+    /// connexion Internet : donne des raisons en plus, sans changer la note (elle dépend de la box, pas de l'ordinateur)
+    pub reseau: Option<crate::reseau::ResReseau>,
     pub chauffe: Option<ResChauffe>,
 }
 
@@ -306,6 +308,10 @@ pub fn juger(u: Usage, i: &Infos, gl: Option<&InfoGl>, r: &Resultats) -> Avis {
         }
     }
 
+    if let Some(n) = &r.reseau {
+        c.raisons.extend(raisons_connexion(u, n));
+    }
+
     // Baisse de puissance quand l'ordinateur chauffe
     if let Some(ch) = &r.chauffe {
         // jeux et multimédia sollicitent la carte graphique ; les autres usages surtout le processeur
@@ -340,6 +346,53 @@ pub fn juger(u: Usage, i: &Infos, gl: Option<&InfoGl>, r: &Resultats) -> Avis {
     // les bons points d'abord
     c.raisons.sort_by_key(|(bon, _)| !*bon);
     Avis { usage: u, note: Some((note * 10.0).round() / 10.0), manque: Vec::new(), raisons: c.raisons }
+}
+
+/// Ce que la connexion Internet change pour un usage (sans compter dans la note).
+fn raisons_connexion(u: Usage, n: &crate::reseau::ResReseau) -> Vec<(bool, String)> {
+    let ping = n.internet.as_ref().map(|p| p.moyenne).unwrap_or(999.0);
+    let perte = n.internet.as_ref().map(|p| p.perte).unwrap_or(0.0);
+    let d = n.reception;
+    let mut v = Vec::new();
+    match u {
+        Usage::Jeu => {
+            if ping < 50.0 && perte < 2.0 {
+                v.push((true, format!("Connexion : {ping:.0} ms de temps de réponse, bien pour les jeux en ligne")));
+            } else {
+                v.push((false, format!("Connexion : {ping:.0} ms de temps de réponse{}, gênant pour les jeux en ligne", if perte >= 2.0 { format!(" et {perte:.0} % perdus") } else { String::new() })));
+            }
+            if let Some(ch) = n.charge_max() {
+                if ch > ping + 80.0 {
+                    v.push((false, format!("Le temps de réponse monte à {ch:.0} ms quand quelqu'un télécharge dans la maison")));
+                }
+            }
+            let h = 100e9 * 8.0 / (d.max(0.01) * 1e6) / 3600.0;
+            let duree = if h < 1.0 { format!("{:.0} minutes", (h * 60.0).max(1.0)) } else { format!("{h:.1} heures") };
+            v.push((h <= 3.0, format!("Un jeu de 100 Go se télécharge en {duree} environ")));
+        }
+        Usage::Multimedia => v.push(if d >= 25.0 {
+            (true, format!("Connexion ({d:.0} Mbit/s) : assez pour les films en 4K"))
+        } else if d >= 5.0 {
+            (false, format!("Connexion ({d:.0} Mbit/s) : assez pour les films en HD, pas pour la 4K"))
+        } else {
+            (false, format!("Connexion ({d:.1} Mbit/s) : trop lente pour les films en HD"))
+        }),
+        Usage::Bureautique => v.push(if d >= 8.0 && n.envoi.unwrap_or(f64::INFINITY) >= 2.0 && ping < 150.0 {
+            (true, "Connexion suffisante pour Internet, le courrier et les appels vidéo".into())
+        } else {
+            (false, "Connexion trop juste : pages lentes et appels vidéo qui saccadent".into())
+        }),
+        Usage::Serveur => {
+            if let Some(e) = n.envoi {
+                v.push((
+                    e >= 50.0,
+                    format!("Envoi {e:.0} Mbit/s : {} pour un serveur joignable depuis Internet", if e >= 50.0 { "bien" } else if e >= 10.0 { "juste" } else { "trop lent" }),
+                ));
+            }
+        }
+        Usage::Station => {}
+    }
+    v
 }
 
 /// Phrase de résumé : à quoi l'ordinateur est le plus adapté.

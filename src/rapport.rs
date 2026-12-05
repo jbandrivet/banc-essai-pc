@@ -20,10 +20,11 @@ pub enum Essai {
     G3d,
     G3x,
     Resol,
+    Reseau,
     Chauffe,
 }
 
-pub const ESSAIS: [Essai; 8] = [Essai::Cpu, Essai::Ram, Essai::Disque, Essai::G2d, Essai::G3d, Essai::G3x, Essai::Resol, Essai::Chauffe];
+pub const ESSAIS: [Essai; 9] = [Essai::Cpu, Essai::Ram, Essai::Disque, Essai::G2d, Essai::G3d, Essai::G3x, Essai::Resol, Essai::Reseau, Essai::Chauffe];
 
 impl Essai {
     pub fn nom(self) -> &'static str {
@@ -35,6 +36,7 @@ impl Essai {
             Essai::G3d => "Carte graphique 3D",
             Essai::G3x => "Carte graphique 3D extrême",
             Essai::Resol => "Résolutions, de 720p à 8K",
+            Essai::Reseau => "Connexion Internet",
             Essai::Chauffe => "Chauffe (baisse de puissance)",
         }
     }
@@ -47,6 +49,7 @@ impl Essai {
             Essai::G3d => "Scène de jeu en 1920 × 1080 : 300 objets texturés, 6 lampes, halo lumineux (3,7 millions de triangles)",
             Essai::G3x => "Scène très lourde en 3840 × 2160 pour les grosses cartes : 1 600 objets, ombres douces, 48 lampes, brume éclairée (79 millions de triangles par image)",
             Essai::Resol => "La scène extrême en 720p, 1080p, 1440p, 4K et 8K : jusqu'où la carte reste fluide (60 images/s) et jouable (30)",
+            Essai::Reseau => "Liaison avec la box (câble ou Wi-Fi), temps de réponse, débit en réception et en envoi",
             Essai::Chauffe => "Tout à fond pendant plusieurs minutes : la puissance tient-elle ?",
         }
     }
@@ -79,8 +82,7 @@ impl Donnees {
             Essai::G2d => self.res.g2d.as_ref().map(|r| r.score),
             Essai::G3d => self.res.g3d.as_ref().map(|r| r.score),
             Essai::G3x => self.res.g3x.as_ref().map(|r| r.score),
-            Essai::Resol => None,
-            Essai::Chauffe => None,
+            Essai::Resol | Essai::Reseau | Essai::Chauffe => None,
         }
     }
 
@@ -173,6 +175,60 @@ impl Donnees {
                     t(p, if bon { Ton::Gris } else { Ton::Alerte });
                     for e in &r.erreurs {
                         t(e.clone(), Ton::Alerte);
+                    }
+                }
+            }
+            Essai::Reseau => {
+                if let Some(r) = &self.res.reseau {
+                    let ms = |v: f64| if v < 10.0 { format!("{v:.1} ms") } else { format!("{v:.0} ms") };
+                    let mbits = |v: f64| if v < 10.0 { format!("{v:.1} Mbit/s") } else { format!("{} Mbit/s", milliers(v)) };
+                    let internet = r.internet.as_ref().map(|p| format!("   Temps de réponse {}", ms(p.moyenne))).unwrap_or_default();
+                    let envoi = r.envoi.map(mbits).unwrap_or_else(|| "non mesuré".into());
+                    t(format!("Réception {}   Envoi {envoi}{internet}", mbits(r.reception)), Ton::Normal);
+                    let mut l = if r.wifi {
+                        let mut w = vec![format!("Wi-Fi{}", r.bande.map(|b| format!(" {b}")).unwrap_or_default())];
+                        if let Some(s) = r.signal_dbm {
+                            let q = if s >= -55.0 { "très bon" } else if s >= -67.0 { "bon" } else if s >= -75.0 { "moyen" } else { "faible" };
+                            w.push(format!("signal {s:.0} dBm ({q})"));
+                        }
+                        if let Some(v) = r.liaison {
+                            w.push(format!("liaison {v:.0} Mbit/s"));
+                        }
+                        w.join(", ")
+                    } else {
+                        format!("Câble{}", r.liaison.map(|v| format!(", liaison {v:.0} Mbit/s")).unwrap_or_default())
+                    };
+                    if let Some(b) = &r.box_ {
+                        l.push_str(&format!(" — la box répond en {}", ms(b.moyenne)));
+                    }
+                    if let Some(p) = &r.internet {
+                        if p.perte > 0.0 {
+                            l.push_str(&format!(" — {:.0} % perdus", p.perte));
+                        }
+                    }
+                    if r.serveur != "Cloudflare" {
+                        l.push_str(&format!(" — réception mesurée chez {}", r.serveur));
+                    }
+                    t(l, Ton::Gris);
+                    if let Some(m) = &r.remarque {
+                        t(m.clone(), Ton::Alerte);
+                    }
+                    let charge: Vec<String> = [(r.charge_reception, "en réception"), (r.charge_envoi, "en envoi")]
+                        .iter()
+                        .filter_map(|(v, q)| v.map(|v| format!("{} {q}", ms(v))))
+                        .collect();
+                    if !charge.is_empty() {
+                        t(format!("Temps de réponse quand la ligne est pleine : {}", charge.join(", ")), Ton::Gris);
+                    }
+                    for (bon, u) in r.usages() {
+                        let s = if bon { format!("{}. {u}", r.niveau()) } else { u };
+                        t(s, if bon { Ton::Gris } else { Ton::Alerte });
+                    }
+                    if !r.usages().iter().any(|(b, _)| *b) {
+                        t(r.niveau().to_string(), Ton::Alerte);
+                    }
+                    for a in r.alertes() {
+                        t(a, Ton::Alerte);
                     }
                 }
             }
@@ -274,7 +330,7 @@ impl Donnees {
     }
 
     pub fn a_des_resultats(&self) -> bool {
-        self.res.cpu.is_some() || self.res.ram.is_some() || self.res.disque.is_some() || self.res.g2d.is_some() || self.res.g3d.is_some() || self.res.g3x.is_some() || self.res.resol.is_some()
+        self.res.cpu.is_some() || self.res.ram.is_some() || self.res.disque.is_some() || self.res.g2d.is_some() || self.res.g3d.is_some() || self.res.g3x.is_some() || self.res.resol.is_some() || self.res.reseau.is_some()
     }
 }
 
