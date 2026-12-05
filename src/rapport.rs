@@ -19,10 +19,11 @@ pub enum Essai {
     G2d,
     G3d,
     G3x,
+    Resol,
     Chauffe,
 }
 
-pub const ESSAIS: [Essai; 7] = [Essai::Cpu, Essai::Ram, Essai::Disque, Essai::G2d, Essai::G3d, Essai::G3x, Essai::Chauffe];
+pub const ESSAIS: [Essai; 8] = [Essai::Cpu, Essai::Ram, Essai::Disque, Essai::G2d, Essai::G3d, Essai::G3x, Essai::Resol, Essai::Chauffe];
 
 impl Essai {
     pub fn nom(self) -> &'static str {
@@ -33,6 +34,7 @@ impl Essai {
             Essai::G2d => "Carte graphique 2D",
             Essai::G3d => "Carte graphique 3D",
             Essai::G3x => "Carte graphique 3D extrême",
+            Essai::Resol => "Résolutions, de 720p à 8K",
             Essai::Chauffe => "Chauffe (baisse de puissance)",
         }
     }
@@ -44,6 +46,7 @@ impl Essai {
             Essai::G2d => "30 000 images transparentes par écran, puis 2 000 petits dessins séparés",
             Essai::G3d => "Scène de jeu en 1920 × 1080 : 300 objets texturés, 6 lampes, halo lumineux (3,7 millions de triangles)",
             Essai::G3x => "Scène très lourde en 3840 × 2160 pour les grosses cartes : 1 600 objets, ombres douces, 48 lampes, brume éclairée (79 millions de triangles par image)",
+            Essai::Resol => "La scène extrême en 720p, 1080p, 1440p, 4K et 8K : jusqu'où la carte reste fluide (60 images/s) et jouable (30)",
             Essai::Chauffe => "Tout à fond pendant plusieurs minutes : la puissance tient-elle ?",
         }
     }
@@ -76,6 +79,7 @@ impl Donnees {
             Essai::G2d => self.res.g2d.as_ref().map(|r| r.score),
             Essai::G3d => self.res.g3d.as_ref().map(|r| r.score),
             Essai::G3x => self.res.g3x.as_ref().map(|r| r.score),
+            Essai::Resol => None,
             Essai::Chauffe => None,
         }
     }
@@ -150,6 +154,26 @@ impl Donnees {
             Essai::G3x => {
                 if let Some(r) = &self.res.g3x {
                     t(format!("{:.1} images par seconde   {} millions de triangles/s", r.ips, milliers(r.triangles_s / 1e6)), Ton::Normal);
+                }
+            }
+            Essai::Resol => {
+                if let Some(r) = &self.res.resol {
+                    let l: Vec<String> = r
+                        .ips
+                        .iter()
+                        .zip(crate::gpu_extreme::RESOLUTIONS)
+                        .map(|(i, (nom, _, _))| match i {
+                            Some(i) if *i < 10.0 => format!("{nom} : {i:.1}"),
+                            Some(i) => format!("{nom} : {i:.0}"),
+                            None => format!("{nom} : impossible"),
+                        })
+                        .collect();
+                    t(format!("{}   (images par seconde)", l.join("   ")), Ton::Normal);
+                    let (p, bon) = r.phrase();
+                    t(p, if bon { Ton::Gris } else { Ton::Alerte });
+                    for e in &r.erreurs {
+                        t(e.clone(), Ton::Alerte);
+                    }
                 }
             }
             Essai::Chauffe => {
@@ -250,7 +274,7 @@ impl Donnees {
     }
 
     pub fn a_des_resultats(&self) -> bool {
-        self.res.cpu.is_some() || self.res.ram.is_some() || self.res.disque.is_some() || self.res.g2d.is_some() || self.res.g3d.is_some() || self.res.g3x.is_some()
+        self.res.cpu.is_some() || self.res.ram.is_some() || self.res.disque.is_some() || self.res.g2d.is_some() || self.res.g3d.is_some() || self.res.g3x.is_some() || self.res.resol.is_some()
     }
 }
 

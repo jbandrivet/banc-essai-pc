@@ -2,7 +2,7 @@
 
 use crate::chauffe::{self, Echantillon};
 use crate::gpu::{self, Chrono, Gpu, InfoGl, Res2d, Res3d};
-use crate::gpu_extreme::{self, Extreme};
+use crate::gpu_extreme::{self, Extreme, ResResol, RESOLUTIONS};
 use crate::rapport::{Donnees, Essai};
 use crate::{cpu, disque, infos, memoire};
 use eframe::glow;
@@ -76,6 +76,23 @@ pub fn mesure_3dx(x: &Extreme, gl: &glow::Context) -> Res3d {
     Res3d { ips, triangles_s: ips * x.triangles_image(), score: gpu_extreme::points(ips) }
 }
 
+/// La scène extrême à chaque résolution, puis retour en 4K.
+pub fn mesure_resol(x: &mut Extreme, gl: &glow::Context, dire: &dyn Fn(f32, String)) -> ResResol {
+    let mut r = ResResol::default();
+    for (k, (nom, l, h)) in RESOLUTIONS.iter().enumerate() {
+        dire(k as f32 / RESOLUTIONS.len() as f32, format!("{nom} ({l} × {h})"));
+        match x.redimensionner(gl, *l, *h) {
+            Ok(()) => r.ips.push(Some(mesurer(&|n| x.lot(gl, n), 0.5, 2.5))),
+            Err(e) => {
+                r.ips.push(None);
+                r.erreurs.push(format!("{nom} : {e}"));
+            }
+        }
+    }
+    let _ = x.redimensionner(gl, gpu_extreme::LARGEUR, gpu_extreme::HAUTEUR);
+    r
+}
+
 pub fn mesure_3d(g: &Gpu, gl: &glow::Context) -> Res3d {
     let ips = mesurer(&|n| g.lot_3d(gl, n), 1.0, 6.0);
     Res3d { ips, triangles_s: ips * Gpu::n_objets() as f64 * g.triangles_objet as f64, score: gpu::points_3d(ips) }
@@ -91,9 +108,20 @@ pub fn mesure_gpu() -> Result<(), String> {
     let r3 = mesure_3d(&g, &egl.gl);
     println!("3D : {:.1} images/s → {:.0} points", r3.ips, r3.score);
     match Extreme::creer(&egl.gl) {
-        Ok(x) => {
+        Ok(mut x) => {
             let r = mesure_3dx(&x, &egl.gl);
             println!("3D extrême : {:.2} images/s → {:.0} points", r.ips, r.score);
+            let rs = mesure_resol(&mut x, &egl.gl, &|_, _| {});
+            for (i, (nom, l, h)) in rs.ips.iter().zip(RESOLUTIONS) {
+                match i {
+                    Some(i) => println!("  {nom:>5} ({l} × {h}) : {i:.1} images/s"),
+                    None => println!("  {nom:>5} ({l} × {h}) : impossible"),
+                }
+            }
+            for e in &rs.erreurs {
+                println!("  {e}");
+            }
+            println!("  {}", rs.phrase().0);
         }
         Err(e) => println!("3D extrême : {e}"),
     }
@@ -135,14 +163,22 @@ pub fn rapport_complet(sortie: Option<String>, dossier: Option<String>, chauffe_
             d.res.g3d = Some(mesure_3d(g, &e.gl));
             titre("Carte graphique 3D extrême");
             match Extreme::creer(&e.gl) {
-                Ok(x) => d.res.g3x = Some(mesure_3dx(&x, &e.gl)),
-                Err(err) => d.erreurs.push((Essai::G3x, err)),
+                Ok(mut x) => {
+                    d.res.g3x = Some(mesure_3dx(&x, &e.gl));
+                    titre("Résolutions, de 720p à 8K");
+                    d.res.resol = Some(mesure_resol(&mut x, &e.gl, &dire));
+                }
+                Err(err) => {
+                    d.erreurs.push((Essai::Resol, err.clone()));
+                    d.erreurs.push((Essai::G3x, err));
+                }
             }
         }
         (_, Err(err)) => {
             d.erreurs.push((Essai::G2d, err.clone()));
             d.erreurs.push((Essai::G3d, err.clone()));
             d.erreurs.push((Essai::G3x, err.clone()));
+            d.erreurs.push((Essai::Resol, err.clone()));
         }
         _ => {}
     }

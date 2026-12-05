@@ -40,6 +40,7 @@ ou dans le dossier personnel quand il est installé par le paquet, puis l'ouvre.
 | Carte graphique 2D | 30 000 images transparentes par écran, puis 2 000 petits dessins séparés | 9 s |
 | Carte graphique 3D | scène de jeu en 1920 × 1080 : 300 objets texturés, rendu en 3 passes (géométrie, 6 lampes, halo) | 8 s |
 | Carte graphique 3D extrême | scène très lourde en 3840 × 2160 pour les grosses cartes : 1 600 objets (79 millions de triangles par image avec l'ombre), ombres douces du soleil, 48 lampes, ombre des recoins, brume éclairée, halo | 10 s |
+| Résolutions | la scène extrême en 720p, 1080p, 1440p, 4K et 8K : images par seconde à chacune, et jusqu'où la carte reste fluide (60 images/s) et jouable (30) ; « impossible » si la carte ne sait pas dessiner une image aussi grande | 20 s |
 | Chauffe | tous les cœurs à fond (et la carte graphique si coché) pendant 1 à 10 min ; courbes de puissance, fréquence, températures | 2 min |
 
 Les essais de la carte graphique passent en plein écran et affichent les images par seconde (FPS) en direct ; Échap arrête l'essai.
@@ -64,6 +65,16 @@ Sur une grosse carte, la scène 3D normale dépasse 1 900 images/s : c'est alors
 et elle départage mal les cartes haut de gamme. La scène extrême (136 images/s sur la RTX 5070 Ti, 8,6 sur l'Iris Xe)
 reste limitée par la carte : `points = 1000 × (images/s ÷ 55)^0,92`. Quand elle est faite, la note « Jeux vidéo »
 prend la moyenne des deux scènes.
+
+Résolutions mesurées le 2026-12-05 (images par seconde, scène extrême) :
+
+| Carte | 720p | 1080p | 1440p | 4K | 8K |
+|---|---|---|---|---|---|
+| RTX 5070 Ti | 248 | 218 | 187 | 129 | 46 |
+| Iris Xe (i7-11370H) | 16 | 14 | 12 | 8,2 | 3,0 |
+
+Sur une petite carte, les images par seconde baissent peu en dessous de la 4K : la scène compte tant
+de triangles que c'est leur nombre, et non celui des pixels, qui limite.
 
 ## Le verdict
 

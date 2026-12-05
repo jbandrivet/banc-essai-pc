@@ -35,6 +35,7 @@ pub struct Resultats {
     pub g3d: Option<Res3d>,
     /// scène 3D extrême (4K), facultative : quand elle est faite, elle compte pour moitié dans la note de jeu
     pub g3x: Option<Res3d>,
+    pub resol: Option<crate::gpu_extreme::ResResol>,
     pub chauffe: Option<ResChauffe>,
 }
 
@@ -189,6 +190,10 @@ pub fn juger(u: Usage, i: &Infos, gl: Option<&InfoGl>, r: &Resultats) -> Avis {
                     c.critere(0.5, s, 1000.0, format!("Carte graphique 3D ({:.0} points, scène normale {:.0} et extrême {:.0})", s, g3.score, x.score));
                 }
                 None => c.critere(0.5, g3.score, 1000.0, format!("Carte graphique 3D ({:.0} points)", g3.score)),
+            }
+            if let Some(rs) = &r.resol {
+                let (p, bon) = rs.phrase();
+                c.raisons.push((bon, format!("Résolutions, scène lourde : {}", p.to_lowercase())));
             }
             c.critere(0.2, cpu.score_un, 900.0, format!("Processeur sur un cœur ({:.0} points)", cpu.score_un));
             c.critere(0.1, cpu.score_tous, 700.0, format!("Processeur sur tous les cœurs ({:.0} points)", cpu.score_tous));

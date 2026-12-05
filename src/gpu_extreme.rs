@@ -30,6 +30,33 @@ pub fn points(ips: f64) -> f64 {
     1000.0 * (ips / REF_IPS).max(0.0).powf(PENTE)
 }
 
+/// Résolutions essayées par l'essai « Résolutions » : (nom, largeur, hauteur).
+pub const RESOLUTIONS: [(&str, i32, i32); 5] =
+    [("720p", 1280, 720), ("1080p", 1920, 1080), ("1440p", 2560, 1440), ("4K", 3840, 2160), ("8K", 7680, 4320)];
+
+/// Images par seconde à chaque résolution (None : la carte n'a pas pu la dessiner).
+#[derive(Clone, Debug, Default)]
+pub struct ResResol {
+    pub ips: Vec<Option<f64>>,
+    pub erreurs: Vec<String>,
+}
+
+impl ResResol {
+    /// La plus grande résolution qui tient au moins `seuil` images par seconde.
+    fn jusqua(&self, seuil: f64) -> Option<&'static str> {
+        self.ips.iter().zip(RESOLUTIONS).filter(|(i, _)| i.is_some_and(|i| i >= seuil)).map(|(_, r)| r.0).last()
+    }
+    /// (texte, bonne nouvelle ?)
+    pub fn phrase(&self) -> (String, bool) {
+        match (self.jusqua(60.0), self.jusqua(30.0)) {
+            (Some(f), Some(j)) if f == j => (format!("Fluide (60 images/s ou plus) jusqu'en {f}"), true),
+            (Some(f), Some(j)) => (format!("Fluide (60 images/s ou plus) jusqu'en {f}, jouable (30 ou plus) jusqu'en {j}"), true),
+            (None, Some(j)) => (format!("Jamais 60 images/s ; jouable (30 ou plus) jusqu'en {j}"), true),
+            _ => ("Moins de 30 images/s même en 720p : scène trop lourde pour cette carte".into(), false),
+        }
+    }
+}
+
 type M4 = [f32; 16];
 
 fn mul(a: &M4, b: &M4) -> M4 {
@@ -319,22 +346,120 @@ pub struct Extreme {
     n_indices: i32,
     fbo_ombre: glow::Framebuffer,
     tex_ombre: glow::Texture,
-    fbo_g: glow::Framebuffer,
-    tex_g: [glow::Texture; 3],
-    fbo_hdr: glow::Framebuffer,
-    tex_hdr: glow::Texture,
     tex_mat: glow::Texture,
-    fbo_fin: glow::Framebuffer,
+    im: Images,
     debut: Instant,
     pub triangles_objet: i64,
+}
+
+/// Images de travail à la résolution essayée (couleur, normale, position, profondeur, éclairage, image finale).
+struct Images {
+    l: i32,
+    h: i32,
+    fbo_g: glow::Framebuffer,
+    tex_g: [glow::Texture; 3],
+    rb_prof: glow::Renderbuffer,
+    fbo_hdr: glow::Framebuffer,
+    tex_hdr: glow::Texture,
+    rb_fin: glow::Renderbuffer,
+    fbo_fin: glow::Framebuffer,
+}
+
+impl Images {
+    fn creer(gl: &glow::Context, l: i32, h: i32) -> Result<Images, String> {
+        unsafe {
+            let max_tex = gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE);
+            let max_rb = gl.get_parameter_i32(glow::MAX_RENDERBUFFER_SIZE);
+            let mut vue = [0i32; 2];
+            gl.get_parameter_i32_slice(glow::MAX_VIEWPORT_DIMS, &mut vue);
+            let max = max_tex.min(max_rb).min(vue[0]);
+            if l > max || h > max {
+                return Err(format!("la carte ne dessine pas d'images de plus de {max} pixels de large"));
+            }
+            while gl.get_error() != glow::NO_ERROR {}
+            let parametres = |filtre: u32| {
+                for (k, v) in [(glow::TEXTURE_MIN_FILTER, filtre), (glow::TEXTURE_MAG_FILTER, filtre), (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE), (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE)] {
+                    gl.tex_parameter_i32(glow::TEXTURE_2D, k, v as i32);
+                }
+            };
+            // couleur, normale, position (position en flottants 32 bits sur ordinateur)
+            let es = gl.version().is_embedded;
+            let flottant = !es || gl.supported_extensions().contains("GL_EXT_color_buffer_float");
+            let (interne, sorte) = if flottant { (glow::RGBA16F, glow::HALF_FLOAT) } else { (glow::RGBA8, glow::UNSIGNED_BYTE) };
+            let image = |interne: u32, sorte: u32| -> Result<glow::Texture, String> {
+                let t = gl.create_texture()?;
+                gl.bind_texture(glow::TEXTURE_2D, Some(t));
+                gl.tex_image_2d(glow::TEXTURE_2D, 0, interne as i32, l, h, 0, glow::RGBA, sorte, glow::PixelUnpackData::Slice(None));
+                parametres(if interne == glow::RGBA32F { glow::NEAREST } else { glow::LINEAR });
+                Ok(t)
+            };
+            let (i_pos, s_pos) = if !es { (glow::RGBA32F, glow::FLOAT) } else { (interne, sorte) };
+            let tex_g = [image(interne, sorte)?, image(interne, sorte)?, image(i_pos, s_pos)?];
+            let rb_prof = gl.create_renderbuffer()?;
+            gl.bind_renderbuffer(glow::RENDERBUFFER, Some(rb_prof));
+            gl.renderbuffer_storage(glow::RENDERBUFFER, glow::DEPTH_COMPONENT24, l, h);
+            let fbo_g = gl.create_framebuffer()?;
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo_g));
+            for (i, t) in tex_g.iter().enumerate() {
+                gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0 + i as u32, glow::TEXTURE_2D, Some(*t), 0);
+            }
+            gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, glow::DEPTH_ATTACHMENT, glow::RENDERBUFFER, Some(rb_prof));
+            gl.draw_buffers(&[glow::COLOR_ATTACHMENT0, glow::COLOR_ATTACHMENT1, glow::COLOR_ATTACHMENT2]);
+            let etat_g = gl.check_framebuffer_status(glow::FRAMEBUFFER);
+
+            let tex_hdr = image(interne, sorte)?;
+            let fbo_hdr = gl.create_framebuffer()?;
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo_hdr));
+            gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(tex_hdr), 0);
+            let etat_h = gl.check_framebuffer_status(glow::FRAMEBUFFER);
+
+            // image finale, celle qu'on montre à l'écran
+            let rb_fin = gl.create_renderbuffer()?;
+            gl.bind_renderbuffer(glow::RENDERBUFFER, Some(rb_fin));
+            gl.renderbuffer_storage(glow::RENDERBUFFER, glow::RGBA8, l, h);
+            let fbo_fin = gl.create_framebuffer()?;
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo_fin));
+            gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::RENDERBUFFER, Some(rb_fin));
+            let etat_f = gl.check_framebuffer_status(glow::FRAMEBUFFER);
+            gl.bind_renderbuffer(glow::RENDERBUFFER, None);
+            gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+            gl.bind_texture(glow::TEXTURE_2D, None);
+            let im = Images { l, h, fbo_g, tex_g, rb_prof, fbo_hdr, tex_hdr, rb_fin, fbo_fin };
+            let manque_memoire = gl.get_error() == glow::OUT_OF_MEMORY;
+            for (nom, e) in [("géométrie", etat_g), ("éclairage", etat_h), ("finale", etat_f)] {
+                if e != glow::FRAMEBUFFER_COMPLETE || manque_memoire {
+                    im.liberer(gl);
+                    return Err(if manque_memoire {
+                        format!("mémoire de la carte insuffisante pour {l} × {h}")
+                    } else {
+                        format!("image {l} × {h} « {nom} » refusée par la carte (code {e:#x})")
+                    });
+                }
+            }
+            Ok(im)
+        }
+    }
+
+    fn liberer(&self, gl: &glow::Context) {
+        unsafe {
+            for f in [self.fbo_g, self.fbo_hdr, self.fbo_fin] {
+                gl.delete_framebuffer(f);
+            }
+            for t in [self.tex_g[0], self.tex_g[1], self.tex_g[2], self.tex_hdr] {
+                gl.delete_texture(t);
+            }
+            for r in [self.rb_prof, self.rb_fin] {
+                gl.delete_renderbuffer(r);
+            }
+        }
+    }
 }
 
 impl Extreme {
     pub fn creer(gl: &glow::Context) -> Result<Extreme, String> {
         unsafe {
             let max_tex = gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE);
-            let max_rb = gl.get_parameter_i32(glow::MAX_RENDERBUFFER_SIZE);
-            if max_tex < OMBRE || max_rb < LARGEUR {
+            if max_tex < OMBRE {
                 return Err(format!("La carte graphique ne sait pas dessiner d'images assez grandes (maximum {max_tex} pixels)"));
             }
             let entete_objet = |v: &str| format!("{OBJET}{v}");
@@ -380,53 +505,12 @@ impl Extreme {
             gl.read_buffer(glow::NONE);
             let etat_o = gl.check_framebuffer_status(glow::FRAMEBUFFER);
 
-            // géométrie en 4K : couleur, normale, position (position en flottants 32 bits sur ordinateur)
-            let es = gl.version().is_embedded;
-            let flottant = !es || gl.supported_extensions().contains("GL_EXT_color_buffer_float");
-            let (interne, sorte) = if flottant { (glow::RGBA16F, glow::HALF_FLOAT) } else { (glow::RGBA8, glow::UNSIGNED_BYTE) };
-            let image = |interne: u32, sorte: u32| -> Result<glow::Texture, String> {
-                let t = gl.create_texture()?;
-                gl.bind_texture(glow::TEXTURE_2D, Some(t));
-                gl.tex_image_2d(glow::TEXTURE_2D, 0, interne as i32, LARGEUR, HAUTEUR, 0, glow::RGBA, sorte, glow::PixelUnpackData::Slice(None));
-                parametres(if interne == glow::RGBA32F { glow::NEAREST } else { glow::LINEAR });
-                Ok(t)
-            };
-            let (i_pos, s_pos) = if !es { (glow::RGBA32F, glow::FLOAT) } else { (interne, sorte) };
-            let tex_g = [image(interne, sorte)?, image(interne, sorte)?, image(i_pos, s_pos)?];
-            let rb_prof = gl.create_renderbuffer()?;
-            gl.bind_renderbuffer(glow::RENDERBUFFER, Some(rb_prof));
-            gl.renderbuffer_storage(glow::RENDERBUFFER, glow::DEPTH_COMPONENT24, LARGEUR, HAUTEUR);
-            let fbo_g = gl.create_framebuffer()?;
-            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo_g));
-            for (i, t) in tex_g.iter().enumerate() {
-                gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0 + i as u32, glow::TEXTURE_2D, Some(*t), 0);
+            if etat_o != glow::FRAMEBUFFER_COMPLETE {
+                return Err(format!("Image d'ombre refusée par la carte (code {etat_o:#x})"));
             }
-            gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, glow::DEPTH_ATTACHMENT, glow::RENDERBUFFER, Some(rb_prof));
-            gl.draw_buffers(&[glow::COLOR_ATTACHMENT0, glow::COLOR_ATTACHMENT1, glow::COLOR_ATTACHMENT2]);
-            let etat_g = gl.check_framebuffer_status(glow::FRAMEBUFFER);
-
-            let tex_hdr = image(interne, sorte)?;
-            let fbo_hdr = gl.create_framebuffer()?;
-            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo_hdr));
-            gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(tex_hdr), 0);
-            let etat_h = gl.check_framebuffer_status(glow::FRAMEBUFFER);
-
-            // image finale 4K, celle qu'on montre à l'écran
-            let rb_fin = gl.create_renderbuffer()?;
-            gl.bind_renderbuffer(glow::RENDERBUFFER, Some(rb_fin));
-            gl.renderbuffer_storage(glow::RENDERBUFFER, glow::RGBA8, LARGEUR, HAUTEUR);
-            let fbo_fin = gl.create_framebuffer()?;
-            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo_fin));
-            gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::RENDERBUFFER, Some(rb_fin));
-            let etat_f = gl.check_framebuffer_status(glow::FRAMEBUFFER);
-            gl.bind_renderbuffer(glow::RENDERBUFFER, None);
             gl.bind_framebuffer(glow::FRAMEBUFFER, None);
             gl.bind_texture(glow::TEXTURE_2D, None);
-            for (nom, e) in [("ombre", etat_o), ("géométrie", etat_g), ("éclairage", etat_h), ("finale", etat_f)] {
-                if e != glow::FRAMEBUFFER_COMPLETE {
-                    return Err(format!("Image 4K « {nom} » refusée par la carte (code {e:#x}) : mémoire de la carte insuffisante ?"));
-                }
-            }
+            let im = Images::creer(gl, LARGEUR, HAUTEUR).map_err(|e| format!("Image 4K : {e}"))?;
 
             // texture de matière 2048 × 2048 avec ses réductions
             let n = 2048usize;
@@ -466,12 +550,8 @@ impl Extreme {
                 n_indices: indices.len() as i32,
                 fbo_ombre,
                 tex_ombre,
-                fbo_g,
-                tex_g,
-                fbo_hdr,
-                tex_hdr,
                 tex_mat,
-                fbo_fin,
+                im,
                 debut: Instant::now(),
                 triangles_objet: indices.len() as i64 / 3,
             })
@@ -484,14 +564,38 @@ impl Extreme {
     }
 
     pub fn image_finale(&self) -> glow::Framebuffer {
-        self.fbo_fin
+        self.im.fbo_fin
+    }
+
+    /// Taille de l'image dessinée (largeur, hauteur).
+    pub fn taille(&self) -> (i32, i32) {
+        (self.im.l, self.im.h)
+    }
+
+    /// Change la résolution dessinée. En cas d'échec (trop grand pour la carte), on revient en 4K.
+    pub fn redimensionner(&mut self, gl: &glow::Context, l: i32, h: i32) -> Result<(), String> {
+        if self.taille() == (l, h) {
+            return Ok(());
+        }
+        self.im.liberer(gl);
+        match Images::creer(gl, l, h) {
+            Ok(im) => {
+                self.im = im;
+                Ok(())
+            }
+            Err(e) => {
+                self.im = Images::creer(gl, LARGEUR, HAUTEUR)?;
+                Err(e)
+            }
+        }
     }
 
     pub fn lot(&self, gl: &glow::Context, images: u32) {
         let soleil = norme([0.75, 0.6, 0.35]);
         let vue_soleil = regard([soleil[0] * 80.0, soleil[1] * 80.0, soleil[2] * 80.0], [0.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
         let lum = mul(&ortho(58.0, 1.0, 170.0), &vue_soleil);
-        let proj = perspective(50f32.to_radians(), LARGEUR as f32 / HAUTEUR as f32, 0.5, 200.0);
+        let (l, h) = self.taille();
+        let proj = perspective(50f32.to_radians(), l as f32 / h as f32, 0.5, 200.0);
         unsafe {
             gl.disable(glow::SCISSOR_TEST);
             gl.disable(glow::FRAMEBUFFER_SRGB);
@@ -525,8 +629,8 @@ impl Extreme {
                 gl.draw_elements_instanced(glow::TRIANGLES, self.n_indices, glow::UNSIGNED_INT, 0, N_OBJETS);
 
                 // 2. géométrie 4K : objets puis sol
-                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo_g));
-                gl.viewport(0, 0, LARGEUR, HAUTEUR);
+                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.im.fbo_g));
+                gl.viewport(0, 0, l, h);
                 gl.cull_face(glow::BACK);
                 gl.clear_color(0.0, 0.0, 0.0, 0.0);
                 gl.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
@@ -546,9 +650,9 @@ impl Extreme {
 
                 // 3. éclairage 4K
                 gl.disable(glow::DEPTH_TEST);
-                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo_hdr));
+                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.im.fbo_hdr));
                 gl.use_program(Some(self.p_lum));
-                for (i, tex) in [self.tex_g[0], self.tex_g[1], self.tex_g[2], self.tex_ombre].iter().enumerate() {
+                for (i, tex) in [self.im.tex_g[0], self.im.tex_g[1], self.im.tex_g[2], self.tex_ombre].iter().enumerate() {
                     gl.active_texture(glow::TEXTURE0 + i as u32);
                     gl.bind_texture(glow::TEXTURE_2D, Some(*tex));
                     gl.uniform_1_i32(ul[i].as_ref(), i as i32);
@@ -561,12 +665,12 @@ impl Extreme {
                 gl.draw_arrays(glow::TRIANGLES, 0, 3);
 
                 // 4. halo et tons vers l'image finale
-                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo_fin));
+                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.im.fbo_fin));
                 gl.use_program(Some(self.p_post));
                 gl.active_texture(glow::TEXTURE0);
-                gl.bind_texture(glow::TEXTURE_2D, Some(self.tex_hdr));
+                gl.bind_texture(glow::TEXTURE_2D, Some(self.im.tex_hdr));
                 gl.uniform_1_i32(up.0.as_ref(), 0);
-                gl.uniform_2_f32(up.1.as_ref(), 1.0 / LARGEUR as f32, 1.0 / HAUTEUR as f32);
+                gl.uniform_2_f32(up.1.as_ref(), 1.0 / l as f32, 1.0 / h as f32);
                 gl.draw_arrays(glow::TRIANGLES, 0, 3);
             }
             for i in (0..4).rev() {
