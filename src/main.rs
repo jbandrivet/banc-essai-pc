@@ -11,6 +11,7 @@ mod chauffe;
 mod cpu;
 mod disque;
 mod gpu;
+mod gpu_extreme;
 mod infos;
 mod memoire;
 mod pdf;

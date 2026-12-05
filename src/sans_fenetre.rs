@@ -2,6 +2,7 @@
 
 use crate::chauffe::{self, Echantillon};
 use crate::gpu::{self, Chrono, Gpu, InfoGl, Res2d, Res3d};
+use crate::gpu_extreme::{self, Extreme};
 use crate::rapport::{Donnees, Essai};
 use crate::{cpu, disque, infos, memoire};
 use eframe::glow;
@@ -70,6 +71,11 @@ pub fn mesure_2d(g: &Gpu, gl: &glow::Context) -> Res2d {
     Res2d { sprites_s: sprites, dessins_s: dessins, score: gpu::points_2d(sprites, dessins) }
 }
 
+pub fn mesure_3dx(x: &Extreme, gl: &glow::Context) -> Res3d {
+    let ips = mesurer(&|n| x.lot(gl, n), 1.0, 6.0);
+    Res3d { ips, triangles_s: ips * x.triangles_image(), score: gpu_extreme::points(ips) }
+}
+
 pub fn mesure_3d(g: &Gpu, gl: &glow::Context) -> Res3d {
     let ips = mesurer(&|n| g.lot_3d(gl, n), 1.0, 6.0);
     Res3d { ips, triangles_s: ips * Gpu::n_objets() as f64 * g.triangles_objet as f64, score: gpu::points_3d(ips) }
@@ -84,6 +90,13 @@ pub fn mesure_gpu() -> Result<(), String> {
     println!("2D : {:.2} M images transparentes/s, {:.0} dessins séparés/s → {:.0} points", r2.sprites_s / 1e6, r2.dessins_s, r2.score);
     let r3 = mesure_3d(&g, &egl.gl);
     println!("3D : {:.1} images/s → {:.0} points", r3.ips, r3.score);
+    match Extreme::creer(&egl.gl) {
+        Ok(x) => {
+            let r = mesure_3dx(&x, &egl.gl);
+            println!("3D extrême : {:.2} images/s → {:.0} points", r.ips, r.score);
+        }
+        Err(e) => println!("3D extrême : {e}"),
+    }
     Ok(())
 }
 
@@ -120,10 +133,16 @@ pub fn rapport_complet(sortie: Option<String>, dossier: Option<String>, chauffe_
             d.res.g2d = Some(mesure_2d(g, &e.gl));
             titre("Carte graphique 3D");
             d.res.g3d = Some(mesure_3d(g, &e.gl));
+            titre("Carte graphique 3D extrême");
+            match Extreme::creer(&e.gl) {
+                Ok(x) => d.res.g3x = Some(mesure_3dx(&x, &e.gl)),
+                Err(err) => d.erreurs.push((Essai::G3x, err)),
+            }
         }
         (_, Err(err)) => {
             d.erreurs.push((Essai::G2d, err.clone()));
             d.erreurs.push((Essai::G3d, err.clone()));
+            d.erreurs.push((Essai::G3x, err.clone()));
         }
         _ => {}
     }

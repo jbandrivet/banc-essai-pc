@@ -221,7 +221,7 @@ void main() {
 "#;
 
 /// Post-traitement plein écran : halo lumineux (flou de 49 points) et compression des tons, comme dans un jeu.
-const VPOST: &str = r#"
+pub(crate) const VPOST: &str = r#"
 out vec2 v_uv;
 void main() {
     vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
@@ -251,7 +251,7 @@ void main() {
 }
 "#;
 
-unsafe fn programme(gl: &glow::Context, v: &str, f: &str, attributs: &[&str]) -> Result<glow::Program, String> {
+pub(crate) unsafe fn programme(gl: &glow::Context, v: &str, f: &str, attributs: &[&str]) -> Result<glow::Program, String> {
     let e = entete(gl);
     let prog = gl.create_program()?;
     let mut shaders = Vec::new();
@@ -280,8 +280,13 @@ unsafe fn programme(gl: &glow::Context, v: &str, f: &str, attributs: &[&str]) ->
 }
 
 /// Tore de 128 × 48 segments (12 288 triangles).
-fn tore() -> (Vec<f32>, Vec<u32>) {
-    let (n1, n2, grand, petit) = (128u32, 48u32, 0.95f32, 0.4f32);
+pub(crate) fn tore() -> (Vec<f32>, Vec<u32>) {
+    tore_detail(128, 48)
+}
+
+/// Tore de n1 × n2 segments (2 × n1 × n2 triangles), sommets = position + normale.
+pub(crate) fn tore_detail(n1: u32, n2: u32) -> (Vec<f32>, Vec<u32>) {
+    let (grand, petit) = (0.95f32, 0.4f32);
     let mut v = Vec::new();
     for i in 0..=n1 {
         let u = i as f32 / n1 as f32 * std::f32::consts::TAU;

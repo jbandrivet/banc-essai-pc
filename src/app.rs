@@ -4,6 +4,7 @@ use crate::chauffe::{self, Echantillon};
 use crate::cpu::{self, ResCpu};
 use crate::disque::{self, ResDisque};
 use crate::gpu::{self, Chrono, Gpu, Res2d, Res3d};
+use crate::gpu_extreme::{self, Extreme};
 use crate::infos;
 use crate::memoire::{self, ResRam};
 use crate::theme::{self, bouton, Icone, BLANC, BORD, FOND, GRIS, LIGNE_PAIRE, TEXTE};
@@ -29,7 +30,7 @@ impl Essai {
             Essai::Ram => Icone::Memoire,
             Essai::Disque => Icone::Disque,
             Essai::G2d => Icone::Ecran,
-            Essai::G3d => Icone::Cube,
+            Essai::G3d | Essai::G3x => Icone::Cube,
             Essai::Chauffe => Icone::Thermo,
         }
     }
@@ -41,6 +42,7 @@ impl Essai {
             Essai::Disque => 20,
             Essai::G2d => 9,
             Essai::G3d => 8,
+            Essai::G3x => 10,
             Essai::Chauffe => chauffe,
         }
     }
@@ -80,6 +82,8 @@ pub struct Appli {
     rx: Receiver<Msg>,
     stop: Arc<AtomicBool>,
     gpu: Option<Result<Gpu, String>>,
+    /// scène extrême, créée au premier essai (≈ 600 Mo d'images 4K sur la carte)
+    gpu_x: Option<Result<Extreme, String>>,
     mesure_gpu: Option<MesureGpu>,
     apercu: Option<TextureHandle>,
     apercu_t: Instant,
@@ -114,6 +118,7 @@ impl Appli {
             rx,
             stop: Arc::new(AtomicBool::new(false)),
             gpu: None,
+            gpu_x: None,
             mesure_gpu: None,
             apercu: None,
             apercu_t: Instant::now(),
@@ -149,6 +154,7 @@ impl Appli {
                     "disque" => Essai::Disque,
                     "2d" => Essai::G2d,
                     "3d" => Essai::G3d,
+                    "3dx" => Essai::G3x,
                     "chauffe" => Essai::Chauffe,
                     _ => continue,
                 };
@@ -254,7 +260,7 @@ impl Appli {
                     let _ = tx.send(Msg::Fin(None));
                 });
             }
-            Essai::G2d | Essai::G3d => {
+            Essai::G2d | Essai::G3d | Essai::G3x => {
                 self.mesure_gpu = Some(MesureGpu { essai: e, phase: 0, debut_phase: Instant::now(), chrono: Chrono::default(), sprites: 0.0 });
             }
         }
@@ -321,6 +327,19 @@ impl Appli {
         if self.gpu.is_none() {
             self.gpu = Some(Gpu::creer(&gl));
         }
+        let est_x = self.mesure_gpu.as_ref().is_some_and(|m| m.essai == Essai::G3x);
+        if est_x && self.gpu_x.is_none() {
+            self.gpu_x = Some(Extreme::creer(&gl));
+        }
+        let gx = match &self.gpu_x {
+            Some(Ok(x)) if est_x => Some(x),
+            Some(Err(e)) if est_x => {
+                let e = e.clone();
+                self.erreur_gpu(e);
+                return;
+            }
+            _ => None,
+        };
         let g = match self.gpu.as_ref().unwrap() {
             Ok(g) => g,
             Err(e) => {
@@ -357,6 +376,7 @@ impl Appli {
         match (m.essai, m.phase) {
             (Essai::G2d, 0 | 1) => g.lot_2d(&gl, n, false),
             (Essai::G2d, _) => g.lot_2d(&gl, n, true),
+            (Essai::G3x, _) => gx.expect("scène extrême créée plus haut").lot(&gl, n),
             _ => g.lot_3d(&gl, n),
         }
         m.chrono.compter(n, t0.elapsed().as_secs_f64());
@@ -384,6 +404,11 @@ impl Appli {
                     self.d.res.g2d = Some(Res2d { sprites_s: sprites, dessins_s: dessins, score });
                     self.fin_gpu();
                 }
+                (Essai::G3x, _) => {
+                    let tri = ips * gx.map(|x| x.triangles_image()).unwrap_or(0.0);
+                    self.d.res.g3x = Some(Res3d { ips, triangles_s: tri, score: gpu_extreme::points(ips) });
+                    self.fin_gpu();
+                }
                 _ => {
                     let tri = ips * Gpu::n_objets() as f64 * g.triangles_objet as f64;
                     self.d.res.g3d = Some(Res3d { ips, triangles_s: tri, score: gpu::points_3d(ips) });
@@ -404,6 +429,7 @@ impl Appli {
             let texte = match (m.essai, m.phase) {
                 (Essai::G2d, 0 | 1) => format!("Images transparentes : {:.0} écrans par seconde", m.chrono.ips()),
                 (Essai::G2d, _) => format!("Petits dessins séparés : {:.0} écrans par seconde", m.chrono.ips()),
+                (Essai::G3x, _) => format!("Scène 3D extrême : {:.2} images par seconde", m.chrono.ips()),
                 _ => format!("Scène 3D : {:.1} images par seconde", m.chrono.ips()),
             };
             if let Some(t) = &mut self.travail {
@@ -423,17 +449,27 @@ impl Appli {
         }
         let fps_instant = 1.0 / m.chrono.par_image.max(1e-6);
         let fps_moyen = m.chrono.ips();
-        let mise_en_route = matches!((m.essai, m.phase), (Essai::G2d, 0 | 2) | (Essai::G3d, 0));
+        let mise_en_route = matches!((m.essai, m.phase), (Essai::G2d, 0 | 2) | (Essai::G3d | Essai::G3x, 0));
         let (titre, partie) = match (m.essai, m.phase) {
             (Essai::G2d, 0 | 1) => ("Carte graphique 2D", "Partie 1 sur 2 : 30 000 images transparentes par écran"),
             (Essai::G2d, _) => ("Carte graphique 2D", "Partie 2 sur 2 : 2 000 petits dessins séparés par écran"),
-            _ => ("Carte graphique 3D", "300 objets, 3,7 millions de triangles, 6 lampes, halo lumineux"),
+            (Essai::G3x, _) => (
+                "Carte graphique 3D extrême",
+                "3840 × 2160 : 1 600 objets, 79 millions de triangles par image, ombres douces, 48 lampes, brume éclairée",
+            ),
+            _ => ("Carte graphique 3D", "1920 × 1080 : 300 objets, 3,7 millions de triangles, 6 lampes, halo lumineux"),
         };
-        let (progres, fbo) = (self.travail.as_ref().map(|t| t.progres).unwrap_or(0.0), self.gpu.as_ref().and_then(|g| g.as_ref().ok()).map(|g| g.image_finale()));
+        let progres = self.travail.as_ref().map(|t| t.progres).unwrap_or(0.0);
+        // image à montrer et sa taille
+        let (fbo, il, ih) = if m.essai == Essai::G3x {
+            (self.gpu_x.as_ref().and_then(|g| g.as_ref().ok()).map(|g| g.image_finale()), gpu_extreme::LARGEUR, gpu_extreme::HAUTEUR)
+        } else {
+            (self.gpu.as_ref().and_then(|g| g.as_ref().ok()).map(|g| g.image_finale()), gpu::LARGEUR, gpu::HAUTEUR)
+        };
 
         egui::CentralPanel::default().frame(Frame::new().fill(Color32::BLACK)).show(ui, |ui| {
             let zone = ui.max_rect();
-            // l'image 1920 × 1080 étirée à la taille de l'écran, proportions gardées
+            // l'image (1920 × 1080 ou 4K) mise à la taille de l'écran, proportions gardées
             if let Some(fbo) = fbo {
                 ui.painter().add(egui::PaintCallback {
                     rect: zone,
@@ -441,10 +477,10 @@ impl Appli {
                         use eframe::glow::HasContext;
                         let v = info.viewport_in_pixels();
                         let (l, h) = (v.width_px as f32, v.height_px as f32);
-                        let k = (l / gpu::LARGEUR as f32).min(h / gpu::HAUTEUR as f32);
-                        let (il, ih) = ((gpu::LARGEUR as f32 * k) as i32, (gpu::HAUTEUR as f32 * k) as i32);
-                        let x0 = v.left_px + (v.width_px - il) / 2;
-                        let y0 = v.from_bottom_px + (v.height_px - ih) / 2;
+                        let k = (l / il as f32).min(h / ih as f32);
+                        let (sl, sh) = ((il as f32 * k) as i32, (ih as f32 * k) as i32);
+                        let x0 = v.left_px + (v.width_px - sl) / 2;
+                        let y0 = v.from_bottom_px + (v.height_px - sh) / 2;
                         let gl = painter.gl();
                         unsafe {
                             gl.bind_framebuffer(eframe::glow::READ_FRAMEBUFFER, Some(fbo));
@@ -452,12 +488,12 @@ impl Appli {
                             gl.blit_framebuffer(
                                 0,
                                 0,
-                                gpu::LARGEUR,
-                                gpu::HAUTEUR,
+                                il,
+                                ih,
                                 x0,
                                 y0,
-                                x0 + il,
-                                y0 + ih,
+                                x0 + sl,
+                                y0 + sh,
                                 eframe::glow::COLOR_BUFFER_BIT,
                                 eframe::glow::LINEAR,
                             );
@@ -468,8 +504,8 @@ impl Appli {
             }
 
             // les cadres sont posés sur l'image, pas sur les bandes noires d'un écran qui n'est pas en 16/9
-            let k = (zone.width() / gpu::LARGEUR as f32).min(zone.height() / gpu::HAUTEUR as f32);
-            let zone = Rect::from_center_size(zone.center(), vec2(gpu::LARGEUR as f32 * k, gpu::HAUTEUR as f32 * k));
+            let k = (zone.width() / il as f32).min(zone.height() / ih as f32);
+            let zone = Rect::from_center_size(zone.center(), vec2(il as f32 * k, ih as f32 * k));
             // cadre des images par seconde, en haut à gauche
             let p = ui.painter();
             let fond = Color32::from_rgba_unmultiplied(0, 0, 0, 170);
@@ -477,7 +513,8 @@ impl Appli {
             p.rect_filled(cadre, CornerRadius::same(6), fond);
             let x = cadre.left() + 16.0;
             p.text(pos2(x, cadre.top() + 12.0), Align2::LEFT_TOP, titre, theme::police_gras(15.0), BLANC);
-            let fps = p.layout_no_wrap(format!("{fps_instant:.0}"), theme::police_gras(54.0), theme::SEL);
+            let fps_txt = if fps_instant < 10.0 { virgule(&format!("{fps_instant:.1}")) } else { format!("{fps_instant:.0}") };
+            let fps = p.layout_no_wrap(fps_txt, theme::police_gras(54.0), theme::SEL);
             let lf = fps.size().x;
             p.galley(pos2(x, cadre.top() + 34.0), fps, theme::SEL);
             p.text(pos2(x + lf + 8.0, cadre.top() + 80.0), Align2::LEFT_BOTTOM, "FPS", theme::police_gras(20.0), BLANC);
@@ -600,7 +637,7 @@ impl Appli {
                         self.lancer_un(e);
                     }
                     ui.add_space(8.0);
-                    let gpu_en_cours = en_cours && matches!(e, Essai::G2d | Essai::G3d);
+                    let gpu_en_cours = en_cours && matches!(e, Essai::G2d | Essai::G3d | Essai::G3x);
                     if gpu_en_cours {
                         if let Some(t) = &self.apercu {
                             ui.add(egui::Image::new((t.id(), vec2(176.0, 99.0))).corner_radius(CornerRadius::same(2)));

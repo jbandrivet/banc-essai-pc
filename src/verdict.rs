@@ -33,6 +33,8 @@ pub struct Resultats {
     pub disque: Option<ResDisque>,
     pub g2d: Option<Res2d>,
     pub g3d: Option<Res3d>,
+    /// scène 3D extrême (4K), facultative : quand elle est faite, elle compte pour moitié dans la note de jeu
+    pub g3x: Option<Res3d>,
     pub chauffe: Option<ResChauffe>,
 }
 
@@ -181,7 +183,13 @@ pub fn juger(u: Usage, i: &Infos, gl: Option<&InfoGl>, r: &Resultats) -> Avis {
     match u {
         Usage::Jeu => {
             let g3 = r.g3d.as_ref().unwrap();
-            c.critere(0.5, g3.score, 1000.0, format!("Carte graphique 3D ({:.0} points)", g3.score));
+            match &r.g3x {
+                Some(x) => {
+                    let s = crate::cpu::moyenne_geo(&[g3.score, x.score]);
+                    c.critere(0.5, s, 1000.0, format!("Carte graphique 3D ({:.0} points, scène normale {:.0} et extrême {:.0})", s, g3.score, x.score));
+                }
+                None => c.critere(0.5, g3.score, 1000.0, format!("Carte graphique 3D ({:.0} points)", g3.score)),
+            }
             c.critere(0.2, cpu.score_un, 900.0, format!("Processeur sur un cœur ({:.0} points)", cpu.score_un));
             c.critere(0.1, cpu.score_tous, 700.0, format!("Processeur sur tous les cœurs ({:.0} points)", cpu.score_tous));
             c.critere(0.1, ram_go, 16.0, ram_txt(16.0));
