@@ -619,6 +619,11 @@ impl Gpu {
         sortie
     }
 
+    /// Image cachée 1920 × 1080 où se trouve la dernière image dessinée.
+    pub fn image_finale(&self) -> glow::Framebuffer {
+        self.fbo
+    }
+
     pub fn n_objets() -> i32 {
         N_OBJETS
     }

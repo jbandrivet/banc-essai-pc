@@ -93,6 +93,8 @@ pub struct Appli {
     a_propos: bool,
     /// « Tout tester » en cours : on montrera le verdict à la fin
     tout: bool,
+    /// Fenêtre passée en plein écran pour les essais de la carte graphique
+    plein_ecran: bool,
 }
 
 impl Appli {
@@ -124,6 +126,7 @@ impl Appli {
             message: None,
             a_propos: false,
             tout: false,
+            plein_ecran: false,
         };
         a.auto();
         a
@@ -408,7 +411,97 @@ impl Appli {
                 t.texte = texte;
             }
         }
-        self.rafraichir_apercu(ctx, &gl);
+    }
+
+    /// Essais 2D/3D : l'image dessinée par la carte occupe tout l'écran, avec les images par seconde par-dessus.
+    fn vue_plein_ecran(&mut self, ui: &mut Ui) {
+        let Some(m) = &self.mesure_gpu else { return };
+        let ctx = ui.ctx().clone();
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.arreter();
+            return;
+        }
+        let fps_instant = 1.0 / m.chrono.par_image.max(1e-6);
+        let fps_moyen = m.chrono.ips();
+        let mise_en_route = matches!((m.essai, m.phase), (Essai::G2d, 0 | 2) | (Essai::G3d, 0));
+        let (titre, partie) = match (m.essai, m.phase) {
+            (Essai::G2d, 0 | 1) => ("Carte graphique 2D", "Partie 1 sur 2 : 30 000 images transparentes par écran"),
+            (Essai::G2d, _) => ("Carte graphique 2D", "Partie 2 sur 2 : 2 000 petits dessins séparés par écran"),
+            _ => ("Carte graphique 3D", "300 objets, 3,7 millions de triangles, 6 lampes, halo lumineux"),
+        };
+        let (progres, fbo) = (self.travail.as_ref().map(|t| t.progres).unwrap_or(0.0), self.gpu.as_ref().and_then(|g| g.as_ref().ok()).map(|g| g.image_finale()));
+
+        egui::CentralPanel::default().frame(Frame::new().fill(Color32::BLACK)).show(ui, |ui| {
+            let zone = ui.max_rect();
+            // l'image 1920 × 1080 étirée à la taille de l'écran, proportions gardées
+            if let Some(fbo) = fbo {
+                ui.painter().add(egui::PaintCallback {
+                    rect: zone,
+                    callback: Arc::new(eframe::egui_glow::CallbackFn::new(move |info, painter| {
+                        use eframe::glow::HasContext;
+                        let v = info.viewport_in_pixels();
+                        let (l, h) = (v.width_px as f32, v.height_px as f32);
+                        let k = (l / gpu::LARGEUR as f32).min(h / gpu::HAUTEUR as f32);
+                        let (il, ih) = ((gpu::LARGEUR as f32 * k) as i32, (gpu::HAUTEUR as f32 * k) as i32);
+                        let x0 = v.left_px + (v.width_px - il) / 2;
+                        let y0 = v.from_bottom_px + (v.height_px - ih) / 2;
+                        let gl = painter.gl();
+                        unsafe {
+                            gl.bind_framebuffer(eframe::glow::READ_FRAMEBUFFER, Some(fbo));
+                            gl.bind_framebuffer(eframe::glow::DRAW_FRAMEBUFFER, painter.intermediate_fbo());
+                            gl.blit_framebuffer(
+                                0,
+                                0,
+                                gpu::LARGEUR,
+                                gpu::HAUTEUR,
+                                x0,
+                                y0,
+                                x0 + il,
+                                y0 + ih,
+                                eframe::glow::COLOR_BUFFER_BIT,
+                                eframe::glow::LINEAR,
+                            );
+                            gl.bind_framebuffer(eframe::glow::FRAMEBUFFER, painter.intermediate_fbo());
+                        }
+                    })),
+                });
+            }
+
+            // les cadres sont posés sur l'image, pas sur les bandes noires d'un écran qui n'est pas en 16/9
+            let k = (zone.width() / gpu::LARGEUR as f32).min(zone.height() / gpu::HAUTEUR as f32);
+            let zone = Rect::from_center_size(zone.center(), vec2(gpu::LARGEUR as f32 * k, gpu::HAUTEUR as f32 * k));
+            // cadre des images par seconde, en haut à gauche
+            let p = ui.painter();
+            let fond = Color32::from_rgba_unmultiplied(0, 0, 0, 170);
+            let cadre = Rect::from_min_size(zone.min + vec2(24.0, 24.0), vec2(330.0, 150.0));
+            p.rect_filled(cadre, CornerRadius::same(6), fond);
+            let x = cadre.left() + 16.0;
+            p.text(pos2(x, cadre.top() + 12.0), Align2::LEFT_TOP, titre, theme::police_gras(15.0), BLANC);
+            let fps = p.layout_no_wrap(format!("{fps_instant:.0}"), theme::police_gras(54.0), theme::SEL);
+            let lf = fps.size().x;
+            p.galley(pos2(x, cadre.top() + 34.0), fps, theme::SEL);
+            p.text(pos2(x + lf + 8.0, cadre.top() + 80.0), Align2::LEFT_BOTTOM, "FPS", theme::police_gras(20.0), BLANC);
+            let moyenne = if mise_en_route { "Mise en route, la mesure va commencer".to_string() } else { virgule(&format!("Moyenne : {fps_moyen:.1} images par seconde")) };
+            p.text(pos2(x, cadre.top() + 104.0), Align2::LEFT_TOP, moyenne, theme::police(13.0), BLANC);
+            // barre d'avancement
+            let barre = Rect::from_min_size(pos2(x, cadre.bottom() - 18.0), vec2(cadre.width() - 32.0, 6.0));
+            p.rect_filled(barre, CornerRadius::same(3), Color32::from_gray(70));
+            let mut fait = barre;
+            fait.set_width(barre.width() * progres.clamp(0.0, 1.0));
+            p.rect_filled(fait, CornerRadius::same(3), theme::SEL);
+
+            // en bas : ce qui est dessiné, et comment arrêter
+            let bas = Rect::from_min_max(pos2(zone.left() + 24.0, zone.bottom() - 58.0), pos2(zone.right() - 24.0, zone.bottom() - 24.0));
+            p.rect_filled(bas, CornerRadius::same(6), fond);
+            p.text(pos2(bas.left() + 16.0, bas.center().y), Align2::LEFT_CENTER, partie, theme::police(13.0), BLANC);
+            p.text(
+                pos2(bas.right() - 16.0, bas.center().y),
+                Align2::RIGHT_CENTER,
+                "Échap : arrêter l'essai",
+                theme::police(13.0),
+                Color32::from_gray(200),
+            );
+        });
     }
 
     fn rafraichir_apercu(&mut self, ctx: &Context, gl: &eframe::glow::Context) {
@@ -898,9 +991,19 @@ impl eframe::App for Appli {
         let ctx = ui.ctx().clone();
         theme::capture_essai(&ctx);
         self.recevoir();
+        // plein écran pendant les essais 2D et 3D (entre les deux, l'essai suivant démarre avant ce test : pas de clignotement)
+        let voulu = self.mesure_gpu.is_some();
+        if voulu != self.plein_ecran {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(voulu));
+            self.plein_ecran = voulu;
+        }
         self.avancer_gpu(&ctx, frame);
         if self.occupe() {
             ctx.request_repaint_after(Duration::from_millis(100));
+        }
+        if self.mesure_gpu.is_some() {
+            self.vue_plein_ecran(ui);
+            return;
         }
 
         egui::Panel::top("bandeau").frame(Frame::new().fill(FOND)).show(ui, |ui| {
