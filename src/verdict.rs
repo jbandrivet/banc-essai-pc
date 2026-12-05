@@ -101,6 +101,41 @@ impl Avis {
     }
 }
 
+/// Images par seconde d'une carte de 1000 points (classe RTX 4060) dans les jeux récents en réglages élevés,
+/// d'après les essais publiés de ces jeux. Les réglages bas donnent environ deux fois plus d'images.
+const JEUX_REF: [(&str, f64); 5] = [("720p", 95.0), ("1080p", 65.0), ("1440p", 47.0), ("4K", 25.0), ("8K", 7.0)];
+
+/// En quelle résolution on peut jouer aux jeux récents, estimé à partir des points 3D.
+pub fn estimation_jeux(points_3d: f64) -> Vec<(bool, String)> {
+    let ips: Vec<f64> = JEUX_REF.iter().map(|(_, r)| r * points_3d / 1000.0).collect();
+    let jusqua = |seuil: f64, facteur: f64| ips.iter().zip(JEUX_REF).filter(|(i, _)| **i * facteur >= seuil).map(|(_, r)| r.0).last();
+    let (phrase, bon) = match (jusqua(60.0, 1.0), jusqua(30.0, 1.0)) {
+        (Some(f), Some(j)) if f == j => (format!("en réglages élevés, fluide (60 images/s) jusqu'en {f}"), true),
+        (Some(f), Some(j)) => (format!("en réglages élevés, fluide (60 images/s) jusqu'en {f}, jouable (30 images/s) jusqu'en {j}"), true),
+        (None, Some(j)) => (format!("en réglages élevés, jouable (30 images/s) jusqu'en {j}, jamais fluide"), true),
+        _ => match jusqua(30.0, 2.0) {
+            Some(j) => (format!("trop lourds en réglages élevés ; en réglages bas, jouable jusqu'en {j}"), false),
+            None => ("trop lourds même en réglages bas : seulement des jeux simples ou anciens".into(), false),
+        },
+    };
+    let detail: Vec<String> = ips
+        .iter()
+        .zip(JEUX_REF)
+        .take(4)
+        .map(|(i, (nom, _))| if *i < 10.0 { format!("{nom} ≈ {}", format!("{i:.1}").replace('.', ",")) } else { format!("{nom} ≈ {i:.0}") })
+        .collect();
+    vec![
+        (bon, format!("Jeux récents (estimation) : {phrase}")),
+        (bon, format!("Images par seconde estimées en réglages élevés : {}", detail.join(", "))),
+    ]
+}
+
+/// Première lettre en minuscule (« Fluide … 4K » → « fluide … 4K »).
+fn minuscule(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|p| p.to_lowercase().chain(c).collect()).unwrap_or_default()
+}
+
 /// Note d'un critère : 7/10 quand on atteint la cible, 10 au-delà de trois fois la cible.
 fn note_critere(r: f64) -> f64 {
     if r < 1.0 {
@@ -184,16 +219,23 @@ pub fn juger(u: Usage, i: &Infos, gl: Option<&InfoGl>, r: &Resultats) -> Avis {
     match u {
         Usage::Jeu => {
             let g3 = r.g3d.as_ref().unwrap();
-            match &r.g3x {
+            let s3 = match &r.g3x {
                 Some(x) => {
                     let s = crate::cpu::moyenne_geo(&[g3.score, x.score]);
                     c.critere(0.5, s, 1000.0, format!("Carte graphique 3D ({:.0} points, scène normale {:.0} et extrême {:.0})", s, g3.score, x.score));
+                    s
                 }
-                None => c.critere(0.5, g3.score, 1000.0, format!("Carte graphique 3D ({:.0} points)", g3.score)),
+                None => {
+                    c.critere(0.5, g3.score, 1000.0, format!("Carte graphique 3D ({:.0} points)", g3.score));
+                    g3.score
+                }
+            };
+            if !logiciel {
+                c.raisons.extend(estimation_jeux(s3));
             }
             if let Some(rs) = &r.resol {
                 let (p, bon) = rs.phrase();
-                c.raisons.push((bon, format!("Résolutions, scène lourde : {}", p.to_lowercase())));
+                c.raisons.push((bon, format!("Essai Résolutions, scène très lourde : {}", minuscule(&p))));
             }
             c.critere(0.2, cpu.score_un, 900.0, format!("Processeur sur un cœur ({:.0} points)", cpu.score_un));
             c.critere(0.1, cpu.score_tous, 700.0, format!("Processeur sur tous les cœurs ({:.0} points)", cpu.score_tous));
@@ -324,4 +366,25 @@ pub fn resume(avis: &[Avis]) -> String {
         s.push_str(" Certains usages attendent encore des essais.");
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn jeux_par_resolution() {
+        for p in [180.0, 1000.0, 2300.0] {
+            for (_, l) in estimation_jeux(p) {
+                println!("{p:>6} : {l}");
+            }
+        }
+        let iris = estimation_jeux(180.0);
+        assert!(!iris[0].0 && iris[0].1.contains("en réglages bas, jouable jusqu'en 720p"));
+        let rtx4060 = estimation_jeux(1000.0);
+        assert!(rtx4060[0].1.contains("fluide (60 images/s) jusqu'en 1080p, jouable (30 images/s) jusqu'en 1440p"));
+        let rtx5070ti = estimation_jeux(2300.0);
+        assert!(rtx5070ti[0].1.contains("fluide (60 images/s) jusqu'en 1440p, jouable (30 images/s) jusqu'en 4K"));
+        assert_eq!(minuscule("Fluide jusqu'en 4K"), "fluide jusqu'en 4K");
+    }
 }

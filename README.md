@@ -83,6 +83,12 @@ Quelques limites fermes : pas d'accélération 3D (pilote absent) → jeux impos
 disque dur classique → bureautique et serveur plafonnés. Une perte de puissance à la chauffe enlève des points
 (surtout pour la station de travail). Les raisons sont écrites sous chaque note.
 
+Pour les jeux vidéo, le verdict dit aussi en quelle résolution on peut jouer aux jeux récents. C'est une estimation
+tirée des points 3D : une carte de 1000 points (classe RTX 4060) fait, en réglages élevés, environ 95 images/s en
+720p, 65 en 1080p, 47 en 1440p et 25 en 4K, et les autres cartes en proportion de leurs points. Fluide = 60 images/s,
+jouable = 30 ; les réglages bas donnent environ deux fois plus d'images. Exemples : Iris Xe → « trop lourds en
+réglages élevés ; en réglages bas, jouable jusqu'en 720p » ; RTX 5070 Ti → « fluide jusqu'en 1440p, jouable jusqu'en 4K ».
+
 ## Construire
 
     cargo build --release                   # pour ce PC
