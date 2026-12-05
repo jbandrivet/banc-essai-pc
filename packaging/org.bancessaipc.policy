@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>Banc d'essai PC</vendor>
+  <icon_name>banc-essai-pc</icon_name>
+
+  <!-- Mettre le programme à jour depuis sa page GitHub : l'adresse est fixe et seul
+       un paquet banc-essai-pc plus récent est accepté. Permis sans mot de passe
+       à la personne assise devant l'ordinateur. -->
+  <action id="org.bancessaipc.automaj">
+    <description>Update PC Benchmark</description>
+    <description xml:lang="fr">Mettre à jour Banc d'essai PC</description>
+    <message>Authentication is required to update PC Benchmark</message>
+    <message xml:lang="fr">Une authentification est nécessaire pour mettre à jour Banc d'essai PC</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/banc-essai-pc/auto-maj</annotate>
+  </action>
+</policyconfig>

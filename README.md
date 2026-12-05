@@ -12,6 +12,10 @@ Télécharger le paquet `.deb` de la [dernière version](https://github.com/jban
 
 Ou prendre l'exécutable `banc-essai-pc` de la même page : il marche seul, sans installation.
 
+Installé par le paquet, le programme se met à jour tout seul : au démarrage, il regarde la dernière version
+publiée ici et l'installe en silence (jamais pendant un essai, pour ne pas fausser les mesures). La nouvelle
+version sert au lancement suivant. L'exécutable seul signale juste qu'une nouvelle version existe.
+
 ## Lancer
 
 Double-cliquer sur `banc-essai-pc` (ou `./banc-essai-pc` dans un terminal), puis **Tout tester**.

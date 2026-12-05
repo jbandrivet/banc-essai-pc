@@ -55,6 +55,9 @@ enum Msg {
     Disque(ResDisque),
     Echantillon(Echantillon),
     Fin(Option<String>),
+    /// une version plus récente est publiée sur GitHub
+    MajDispo(String),
+    MajFaite(String, Result<(), String>),
 }
 
 struct Travail {
@@ -99,6 +102,9 @@ pub struct Appli {
     tout: bool,
     /// Fenêtre passée en plein écran pour les essais de la carte graphique
     plein_ecran: bool,
+    /// version plus récente à installer dès qu'aucun essai ne tourne
+    maj_dispo: Option<String>,
+    maj_en_cours: bool,
 }
 
 impl Appli {
@@ -132,8 +138,22 @@ impl Appli {
             a_propos: false,
             tout: false,
             plein_ecran: false,
+            maj_dispo: None,
+            maj_en_cours: false,
         };
         a.auto();
+        // nouvelle version sur GitHub ? (pas pendant les essais automatiques)
+        if std::env::var_os("BANC_AUTO").is_none() {
+            let (tx, ctx) = (a.tx.clone(), cc.egui_ctx.clone());
+            std::thread::spawn(move || {
+                if let Some(v) = crate::maj::derniere_version() {
+                    if crate::maj::plus_recente(&v, VERSION) {
+                        let _ = tx.send(Msg::MajDispo(v));
+                        ctx.request_repaint();
+                    }
+                }
+            });
+        }
         a
     }
 
@@ -285,6 +305,14 @@ impl Appli {
                     self.charge_gpu = (0, 0.0);
                     self.d.echantillons.push(e);
                 }
+                Msg::MajDispo(v) => self.maj_dispo = Some(v),
+                Msg::MajFaite(v, r) => {
+                    self.maj_en_cours = false;
+                    self.message = Some(match r {
+                        Ok(()) => (true, format!("Version {v} installée : elle servira au prochain lancement.")),
+                        Err(e) => (false, format!("Version {v} disponible sur {}, mais pas installée ({e}).", crate::maj::PAGE)),
+                    });
+                }
                 Msg::Fin(err) => {
                     if let Some(tr) = self.travail.take() {
                         if tr.essai == Essai::Chauffe {
@@ -312,6 +340,26 @@ impl Appli {
                 }
             }
         }
+    }
+
+    /// Installe la nouvelle version en silence, mais jamais pendant un essai (ça fausserait les mesures).
+    fn lancer_maj(&mut self, ctx: &Context) {
+        if self.occupe() || self.maj_en_cours {
+            return;
+        }
+        let Some(v) = self.maj_dispo.take() else { return };
+        if !crate::maj::installe_par_paquet() {
+            self.message = Some((true, format!("Version {v} disponible sur {}", crate::maj::PAGE)));
+            return;
+        }
+        self.maj_en_cours = true;
+        self.message = Some((true, format!("Mise à jour vers la version {v}…")));
+        let (tx, ctx) = (self.tx.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let r = crate::maj::installer(&v);
+            let _ = tx.send(Msg::MajFaite(v, r));
+            ctx.request_repaint();
+        });
     }
 
     /// Avance la mesure de la carte graphique d'un lot (≈ 50 ms) ; appelé à chaque image de l'interface.
@@ -633,7 +681,7 @@ impl Appli {
                         if bouton(ui, Some(Icone::Arreter), "Arrêter", true, false).clicked() {
                             self.arreter();
                         }
-                    } else if bouton(ui, Some(Icone::Lancer), "Lancer", !self.occupe(), false).clicked() {
+                    } else if bouton(ui, Some(Icone::Lancer), "Lancer", !self.occupe() && !self.maj_en_cours, false).clicked() {
                         self.lancer_un(e);
                     }
                     ui.add_space(8.0);
@@ -1028,6 +1076,7 @@ impl eframe::App for Appli {
         let ctx = ui.ctx().clone();
         theme::capture_essai(&ctx);
         self.recevoir();
+        self.lancer_maj(&ctx);
         // plein écran pendant les essais 2D et 3D (entre les deux, l'essai suivant démarre avant ce test : pas de clignotement)
         let voulu = self.mesure_gpu.is_some();
         if voulu != self.plein_ecran {
@@ -1061,7 +1110,7 @@ impl eframe::App for Appli {
                         if bouton(ui, Some(Icone::Arreter), "Arrêter les essais", true, true).clicked() {
                             self.arreter();
                         }
-                    } else if bouton(ui, Some(Icone::Lancer), "Tout tester", true, true).clicked() {
+                    } else if bouton(ui, Some(Icone::Lancer), "Tout tester", !self.maj_en_cours, true).clicked() {
                         self.tout_tester();
                     }
                     let a_des_res = self.d.a_des_resultats();

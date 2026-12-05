@@ -13,6 +13,8 @@ BIN=target/ubuntu2204/release/banc-essai-pc
 sh packaging/construire.sh
 rm -rf "$ROOT"
 install -Dm755 "$BIN" "$ROOT/usr/bin/$PKG"
+install -Dm755 packaging/auto-maj "$ROOT/usr/libexec/$PKG/auto-maj"
+install -Dm644 packaging/org.bancessaipc.policy "$ROOT/usr/share/polkit-1/actions/org.bancessaipc.policy"
 install -Dm644 packaging/banc-essai-pc.desktop "$ROOT/usr/share/applications/$PKG.desktop"
 install -Dm644 packaging/banc-essai-pc.svg "$ROOT/usr/share/icons/hicolor/scalable/apps/$PKG.svg"
 install -Dm644 README.md "$ROOT/usr/share/doc/$PKG/README.md"
@@ -39,7 +41,7 @@ Section: utils
 Priority: optional
 Architecture: amd64
 Installed-Size: $(du -sk "$ROOT/usr" | cut -f1)
-Depends: libc6 (>= $GLIBC), libgcc-s1, libgl1, libegl1, libxkbcommon0, libwayland-client0, libwayland-cursor0, libwayland-egl1, libx11-6, libxcursor1, libxi6, libxrandr2, libxkbcommon-x11-0
+Depends: libc6 (>= $GLIBC), libgcc-s1, libgl1, libegl1, libxkbcommon0, libwayland-client0, libwayland-cursor0, libwayland-egl1, libx11-6, libxcursor1, libxi6, libxrandr2, libxkbcommon-x11-0, ca-certificates, curl, apt, pkexec | policykit-1, polkitd | policykit-1
 Recommends: fonts-dejavu-core, pciutils
 Maintainer: Jean-Baptiste Andrivet <jeanbaptisteandrivet@gmail.com>
 Description: Banc d'essai PC : puissance de l'ordinateur et usages conseillés
@@ -52,6 +54,8 @@ Description: Banc d'essai PC : puissance de l'ordinateur et usages conseillés
  .
  Sans fenêtre : banc-essai-pc --mesure (processeur, mémoire, disque) et
  banc-essai-pc --gpu (carte graphique par EGL).
+ .
+ Se met à jour tout seul depuis sa page GitHub, jamais pendant un essai.
 CONTROL
 
 dpkg-deb --root-owner-group -b "$ROOT" "$DEB"

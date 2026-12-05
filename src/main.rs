@@ -13,6 +13,7 @@ mod disque;
 mod gpu;
 mod gpu_extreme;
 mod infos;
+mod maj;
 mod memoire;
 mod pdf;
 mod rapport;
