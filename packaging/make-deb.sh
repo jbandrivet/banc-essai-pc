@@ -44,7 +44,8 @@ Recommends: fonts-dejavu-core, pciutils
 Maintainer: Jean-Baptiste Andrivet <jeanbaptisteandrivet@gmail.com>
 Description: Banc d'essai PC : puissance de l'ordinateur et usages conseillés
  Mesure le processeur (un cœur et tous les cœurs), la mémoire vive, le disque,
- la carte graphique en 2D et en 3D, et la tenue dans la durée quand
+ la carte graphique en 2D et en 3D (dont une scène 4K très lourde pour les
+ grosses cartes), en plein écran avec les images par seconde, et la tenue dans la durée quand
  l'ordinateur chauffe. Donne ensuite une note sur 10 pour cinq usages : jeux
  vidéo, station de travail, serveur, multimédia et bureautique, avec les
  raisons. 1000 points = un PC de jeu milieu de gamme récent.

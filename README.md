@@ -35,7 +35,10 @@ ou dans le dossier personnel quand il est installé par le paquet, puis l'ouvre.
 | Disque | écriture puis lecture d'un fichier de 1 Go sans le cache de Linux, puis lectures de 4 Ko au hasard | 20 s |
 | Carte graphique 2D | 30 000 images transparentes par écran, puis 2 000 petits dessins séparés | 9 s |
 | Carte graphique 3D | scène de jeu en 1920 × 1080 : 300 objets texturés, rendu en 3 passes (géométrie, 6 lampes, halo) | 8 s |
+| Carte graphique 3D extrême | scène très lourde en 3840 × 2160 pour les grosses cartes : 1 600 objets (79 millions de triangles par image avec l'ombre), ombres douces du soleil, 48 lampes, ombre des recoins, brume éclairée, halo | 10 s |
 | Chauffe | tous les cœurs à fond (et la carte graphique si coché) pendant 1 à 10 min ; courbes de puissance, fréquence, températures | 2 min |
+
+Les essais de la carte graphique passent en plein écran et affichent les images par seconde (FPS) en direct ; Échap arrête l'essai.
 
 Le fichier d'essai du disque (`.banc-essai-pc.tmp`) est effacé à la fin, et au prochain lancement s'il restait.
 
@@ -45,13 +48,18 @@ Le fichier d'essai du disque (`.banc-essai-pc.tmp`) est effacé à la fin, et au
 
 Les références ont été calées le 2026-12-04 sur deux machines réelles :
 
-| Machine | Processeur 1 cœur / tous | Mémoire | Disque | 2D | 3D |
-|---|---|---|---|---|---|
-| PC de bureau : i7-12700KF, RTX 5070 Ti, DDR4, NVMe | 991 / 1116 | 818 | 832 | 1706 | 2310 |
-| Portable : i7-11370H, Iris Xe, LPDDR4x, NVMe | 754–804 / 317–324 | 505 | 920 | 232–244 | 176–186 |
+| Machine | Processeur 1 cœur / tous | Mémoire | Disque | 2D | 3D | 3D extrême |
+|---|---|---|---|---|---|---|
+| PC de bureau : i7-12700KF, RTX 5070 Ti, DDR4, NVMe | 991 / 1116 | 818 | 832 | 1706 | 2310 | 2303 |
+| Portable : i7-11370H, Iris Xe, LPDDR4x, NVMe | 754–804 / 317–324 | 505 | 920 | 232–244 | 176–186 | 180 |
 
 La scène 3D écarte un peu plus les cartes que les jeux réels (×19 entre ces deux cartes contre ×13 en jeu) :
 l'échelle 3D est donc légèrement aplatie (`points = 1000 × (images/s ÷ 740)^0,87`) pour coller aux écarts vus en jeu.
+
+Sur une grosse carte, la scène 3D normale dépasse 1 900 images/s : c'est alors le processeur et le pilote qui limitent,
+et elle départage mal les cartes haut de gamme. La scène extrême (136 images/s sur la RTX 5070 Ti, 8,6 sur l'Iris Xe)
+reste limitée par la carte : `points = 1000 × (images/s ÷ 55)^0,92`. Quand elle est faite, la note « Jeux vidéo »
+prend la moyenne des deux scènes.
 
 ## Le verdict
 
