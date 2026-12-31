@@ -42,6 +42,24 @@ pub struct ResResol {
 }
 
 impl ResResol {
+    /// Range la mesure de la résolution suivante. Une image plus grande ne peut pas aller deux fois
+    /// plus vite que la précédente : dans ce cas la carte n'a rien dessiné, on refuse la mesure.
+    pub fn noter(&mut self, mesure: Result<f64, String>) {
+        let nom = RESOLUTIONS.get(self.ips.len()).map_or("?", |r| r.0);
+        let avant = self.ips.iter().flatten().last().copied();
+        let mesure = mesure.and_then(|i| match avant {
+            Some(a) if i > 2.0 * a => Err("mesure impossible, la carte n'a pas dessiné les images".to_string()),
+            _ => Ok(i),
+        });
+        match mesure {
+            Ok(i) => self.ips.push(Some(i)),
+            Err(e) => {
+                self.ips.push(None);
+                self.erreurs.push(format!("{nom} : {e}"));
+            }
+        }
+    }
+
     /// La plus grande résolution qui tient au moins `seuil` images par seconde.
     fn jusqua(&self, seuil: f64) -> Option<&'static str> {
         self.ips.iter().zip(RESOLUTIONS).filter(|(i, _)| i.is_some_and(|i| i >= seuil)).map(|(_, r)| r.0).last()
@@ -56,6 +74,10 @@ impl ResResol {
         }
     }
 }
+
+/// Hauteur des bandes pour les passes plein écran. Dessinée d'un bloc, une image 8K occupe une petite
+/// carte plus d'une demi-seconde sans pause : Linux la croit bloquée et la relance.
+const BANDE: i32 = 270;
 
 type M4 = [f32; 16];
 
@@ -590,6 +612,28 @@ impl Extreme {
         }
     }
 
+    /// Vérifie que la carte dessine encore : après une relance par le système, les ordres de dessin
+    /// sont ignorés sans erreur. On écrit deux couleurs dans un pixel et on les relit.
+    pub fn verifier(&self, gl: &glow::Context) -> Result<(), String> {
+        let mut bon = true;
+        unsafe {
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.im.fbo_fin));
+            gl.color_mask(true, true, true, true);
+            gl.enable(glow::SCISSOR_TEST);
+            gl.scissor(0, 0, 1, 1);
+            for c in [[255u8, 0, 255, 255], [0, 255, 0, 255]] {
+                gl.clear_color(c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, 1.0);
+                gl.clear(glow::COLOR_BUFFER_BIT);
+                let mut lu = [7u8; 4];
+                gl.read_pixels(0, 0, 1, 1, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelPackData::Slice(Some(&mut lu)));
+                bon &= lu == c;
+            }
+            gl.disable(glow::SCISSOR_TEST);
+            gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        }
+        if bon { Ok(()) } else { Err("la carte graphique a été relancée par le système pendant l'essai (trop lourd pour elle)".into()) }
+    }
+
     pub fn lot(&self, gl: &glow::Context, images: u32) {
         let soleil = norme([0.75, 0.6, 0.35]);
         let vue_soleil = regard([soleil[0] * 80.0, soleil[1] * 80.0, soleil[2] * 80.0], [0.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
@@ -662,7 +706,7 @@ impl Extreme {
                 gl.uniform_3_f32(ul[6].as_ref(), cam[0], cam[1], cam[2]);
                 gl.uniform_3_f32(ul[7].as_ref(), soleil[0], soleil[1], soleil[2]);
                 gl.uniform_1_f32(ul[8].as_ref(), t);
-                gl.draw_arrays(glow::TRIANGLES, 0, 3);
+                plein_ecran(gl, l, h);
 
                 // 4. halo et tons vers l'image finale
                 gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.im.fbo_fin));
@@ -671,7 +715,7 @@ impl Extreme {
                 gl.bind_texture(glow::TEXTURE_2D, Some(self.im.tex_hdr));
                 gl.uniform_1_i32(up.0.as_ref(), 0);
                 gl.uniform_2_f32(up.1.as_ref(), 1.0 / l as f32, 1.0 / h as f32);
-                gl.draw_arrays(glow::TRIANGLES, 0, 3);
+                plein_ecran(gl, l, h);
             }
             for i in (0..4).rev() {
                 gl.active_texture(glow::TEXTURE0 + i);
@@ -688,5 +732,47 @@ impl Extreme {
             gl.blend_equation(glow::FUNC_ADD);
             gl.bind_framebuffer(glow::FRAMEBUFFER, None);
         }
+    }
+}
+
+/// Un triangle qui couvre toute l'image, dessiné bande par bande.
+unsafe fn plein_ecran(gl: &glow::Context, l: i32, h: i32) {
+    unsafe {
+        gl.enable(glow::SCISSOR_TEST);
+        let mut y = 0;
+        while y < h {
+            gl.scissor(0, y, l, BANDE.min(h - y));
+            gl.draw_arrays(glow::TRIANGLES, 0, 3);
+            gl.flush();
+            y += BANDE;
+        }
+        gl.disable(glow::SCISSOR_TEST);
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn mesure_vide_refusee() {
+        // valeurs relevées sur une Intel UHD 630 avec la version 1.6.0
+        let mut r = ResResol::default();
+        for i in [6.2, 4.7, 3.6, 2.1, 10268.8] {
+            r.noter(Ok(i));
+        }
+        assert_eq!(r.ips[3], Some(2.1));
+        assert_eq!(r.ips[4], None);
+        assert!(r.erreurs[0].starts_with("8K"));
+        assert!(!r.phrase().1);
+    }
+
+    #[test]
+    fn mesures_normales_gardees() {
+        let mut r = ResResol::default();
+        for i in [248.0, 218.0, 187.0, 129.0, 46.0] {
+            r.noter(Ok(i));
+        }
+        assert!(r.erreurs.is_empty() && r.ips.iter().all(|i| i.is_some()));
     }
 }

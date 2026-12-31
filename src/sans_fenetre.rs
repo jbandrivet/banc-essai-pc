@@ -71,9 +71,10 @@ pub fn mesure_2d(g: &Gpu, gl: &glow::Context) -> Res2d {
     Res2d { sprites_s: sprites, dessins_s: dessins, score: gpu::points_2d(sprites, dessins) }
 }
 
-pub fn mesure_3dx(x: &Extreme, gl: &glow::Context) -> Res3d {
+pub fn mesure_3dx(x: &Extreme, gl: &glow::Context) -> Result<Res3d, String> {
     let ips = mesurer(&|n| x.lot(gl, n), 1.0, 6.0);
-    Res3d { ips, triangles_s: ips * x.triangles_image(), score: gpu_extreme::points(ips) }
+    x.verifier(gl)?;
+    Ok(Res3d { ips, triangles_s: ips * x.triangles_image(), score: gpu_extreme::points(ips) })
 }
 
 /// La scène extrême à chaque résolution, puis retour en 4K.
@@ -81,13 +82,11 @@ pub fn mesure_resol(x: &mut Extreme, gl: &glow::Context, dire: &dyn Fn(f32, Stri
     let mut r = ResResol::default();
     for (k, (nom, l, h)) in RESOLUTIONS.iter().enumerate() {
         dire(k as f32 / RESOLUTIONS.len() as f32, format!("{nom} ({l} × {h})"));
-        match x.redimensionner(gl, *l, *h) {
-            Ok(()) => r.ips.push(Some(mesurer(&|n| x.lot(gl, n), 0.5, 2.5))),
-            Err(e) => {
-                r.ips.push(None);
-                r.erreurs.push(format!("{nom} : {e}"));
-            }
-        }
+        let m = x.redimensionner(gl, *l, *h).and_then(|()| {
+            let ips = mesurer(&|n| x.lot(gl, n), 0.5, 2.5);
+            x.verifier(gl).map(|()| ips)
+        });
+        r.noter(m);
     }
     let _ = x.redimensionner(gl, gpu_extreme::LARGEUR, gpu_extreme::HAUTEUR);
     r
@@ -109,7 +108,7 @@ pub fn mesure_gpu() -> Result<(), String> {
     println!("3D : {:.1} images/s → {:.0} points", r3.ips, r3.score);
     match Extreme::creer(&egl.gl) {
         Ok(mut x) => {
-            let r = mesure_3dx(&x, &egl.gl);
+            let r = mesure_3dx(&x, &egl.gl)?;
             println!("3D extrême : {:.2} images/s → {:.0} points", r.ips, r.score);
             let rs = mesure_resol(&mut x, &egl.gl, &|_, _| {});
             for (i, (nom, l, h)) in rs.ips.iter().zip(RESOLUTIONS) {
@@ -164,7 +163,10 @@ pub fn rapport_complet(sortie: Option<String>, dossier: Option<String>, chauffe_
             titre("Carte graphique 3D extrême");
             match Extreme::creer(&e.gl) {
                 Ok(mut x) => {
-                    d.res.g3x = Some(mesure_3dx(&x, &e.gl));
+                    match mesure_3dx(&x, &e.gl) {
+                        Ok(r) => d.res.g3x = Some(r),
+                        Err(err) => d.erreurs.push((Essai::G3x, err)),
+                    }
                     titre("Résolutions, de 720p à 8K");
                     d.res.resol = Some(mesure_resol(&mut x, &e.gl, &dire));
                 }

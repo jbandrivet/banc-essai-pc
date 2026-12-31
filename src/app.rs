@@ -421,8 +421,7 @@ impl Appli {
                     Ok(()) => {}
                     Err(e) if m.essai == Essai::Resol => {
                         // trop grand pour cette carte : on le note et on passe à la suivante
-                        m.resol.ips.push(None);
-                        m.resol.erreurs.push(format!("{} : {e}", RESOLUTIONS[etape].0));
+                        m.resol.noter(Err(e));
                         m.phase = (etape as u8 + 1) * 2;
                         m.debut_phase = Instant::now();
                         if etape + 1 >= RESOLUTIONS.len() {
@@ -515,7 +514,8 @@ impl Appli {
                     self.fin_gpu();
                 }
                 (Essai::Resol, p) => {
-                    m.resol.ips.push(Some(ips));
+                    let controle = gx.map_or(Ok(()), |x| x.verifier(&gl));
+                    m.resol.noter(controle.map(|()| ips));
                     if ((p / 2) as usize) + 1 < RESOLUTIONS.len() {
                         m.phase = p + 1;
                         m.debut_phase = Instant::now();
@@ -525,6 +525,10 @@ impl Appli {
                     }
                 }
                 (Essai::G3x, _) => {
+                    if let Some(Err(e)) = gx.map(|x| x.verifier(&gl)) {
+                        self.erreur_gpu(e);
+                        return;
+                    }
                     let tri = ips * gx.map(|x| x.triangles_image()).unwrap_or(0.0);
                     self.d.res.g3x = Some(Res3d { ips, triangles_s: tri, score: gpu_extreme::points(ips) });
                     self.fin_gpu();
